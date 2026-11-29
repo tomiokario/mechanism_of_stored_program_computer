@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>なぜ言語で機械に計算を指示できるのか</title>
+<style>
+/* 文字の大きさの段: 題 28、1 行目 24、箇条書き 21、表 20、図の中の名前 19、図の中の補足 16（px、960×720 の紙の上で） */
+:root {
+  --band: #002060; --bg: #F7FCFE; --fg: #2F2624; --accent: #0070C0; --muted: #6b7280;
+  --font: "Yu Gothic UI", "Yu Gothic", "YuGothic", "Noto Sans JP", sans-serif;
+  --mono: Consolas, "BIZ UDGothic", "Courier New", monospace;
+}
+/* 画面: 左にスライド、右に説明のメモ。メモを閉じると（N）スライドだけを暗い背景に置く */
+html, body { margin: 0; height: 100%; background: #dfe6ef; font-family: var(--font); color: var(--fg); }
+body.solo { background: #111; }
+#app { position: fixed; inset: 0; display: flex; gap: 20px; padding: 20px; box-sizing: border-box; }
+body.solo #app { padding: 0; gap: 0; }
+#stage { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#deck { position: relative; width: 960px; height: 720px; transform-origin: center center; flex: none; box-shadow: 0 2px 14px rgba(0, 32, 96, .18); }
+body.solo #deck { box-shadow: none; }
+#notes { flex: none; width: clamp(300px, 27vw, 440px); display: flex; flex-direction: column; background: var(--bg); box-shadow: 0 2px 14px rgba(0, 32, 96, .18); min-height: 0; }
+body.solo #notes { display: none; }
+#notes .nhead { flex: none; height: 40px; box-sizing: border-box; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; background: var(--band); color: #fff; font-size: 14px; font-variant-numeric: tabular-nums; }
+#notes .nhead .step { opacity: .8; }
+#notes .ntext { flex: 1; min-height: 0; overflow: auto; padding: 18px 22px 22px; font-size: 16px; line-height: 1.85; word-break: auto-phrase; line-break: strict; }
+#notes .ntext p { margin: 0 0 .85em; }
+#notes .ntext ul { margin: -.4em 0 .85em; padding-left: 1.2em; }
+#notes .ntext li { margin: .15em 0; }
+#notes .ntext strong { color: var(--band); font-weight: 700; }
+#notes .ntext .oral { margin-top: 1.1em; padding: 8px 12px; background: #eef3f9; font-size: 14.5px; line-height: 1.75; color: #3d4250; }
+#notes .ntext .oral .lab { display: block; font-size: 12.5px; font-weight: 700; color: var(--band); }
+#notes .ntext .fn { font-size: 14px; line-height: 1.7; color: var(--muted); }
+#notes .ntext.empty { color: var(--muted); }
+/* 例の枠（どの枚でも同じ形） */
+.ex { border: 1.5px solid var(--band); background: #fff; padding: 10px 16px 12px; font-size: 21px; line-height: 1.6; }
+.ex .lab { display: inline-block; margin: 0 0 6px; padding: 1px 10px; background: var(--band); color: #fff; font-size: 15px; font-weight: 700; }
+@media (max-aspect-ratio: 5/4) {
+  #app { flex-direction: column; }
+  #notes { width: auto; height: 30vh; }
+}
+.slide { position: absolute; inset: 0; background: var(--bg); display: none; flex-direction: column; overflow: hidden; word-break: auto-phrase; line-break: strict; }
+.slide.current { display: flex; }
+.copy { position: absolute; right: 14px; bottom: 5px; font-size: 11px; color: #b7c0cc; letter-spacing: .02em; pointer-events: none; }
+.band { flex: none; height: 68px; box-sizing: border-box; padding: 0 28px; display: flex; align-items: center; gap: 20px; background: var(--band); color: #fff; }
+.band h2 { flex: 1; margin: 0; font-size: 28px; font-weight: 700; }
+.band .num { flex: none; font-size: 28px; font-weight: 700; opacity: .85; }
+.body { flex: 1; min-height: 0; box-sizing: border-box; padding: 16px 30px 14px; display: flex; flex-direction: column; gap: 8px; }
+.lead { font-size: 24px; font-weight: 700; color: var(--band); line-height: 1.45; }
+ul.b { margin: 0; padding-left: 1.2em; font-size: 21px; line-height: 1.55; }
+ul.b ul { padding-left: 1.2em; }
+.fig { position: relative; flex: none; margin-top: 6px; }
+.fig > .frame { position: absolute; left: 0; top: 0; }
+.fig svg { display: block; }
+.em { color: var(--accent); font-weight: 700; }
+.mono { font-family: var(--mono); }
+[data-show] { visibility: hidden; }
+[data-show].on { visibility: visible; }
+.slide.cover .coverbox { margin: auto 70px; text-align: center; }
+.slide.cover h1 { margin: 0; padding-bottom: 14px; border-bottom: 2px solid var(--band); color: var(--band); font-size: 36px; line-height: 1.4; }
+.slide.cover .sub { margin-top: 20px; font-size: 24px; color: var(--muted); }
+.toc { margin: 36px 50px; padding: 0; list-style: none; font-size: 28px; line-height: 2.2; }
+.toc li { color: #b3bccb; }
+.toc li.cur { color: var(--band); font-weight: 700; }
+.toc li .no { display: inline-block; width: 1.6em; }
+.cols { display: flex; gap: 28px; align-items: flex-start; }
+table.t { border-collapse: collapse; font-size: 20px; }
+table.t th, table.t td { border: 1px solid #9aa6b8; padding: 5px 14px; text-align: left; }
+table.t th { background: #e3ebf5; color: var(--band); font-weight: 700; }
+table.t td.c, table.t th.c { text-align: center; }
+@media print {
+  @page { size: 254mm 190.5mm; margin: 0; }
+  html, body { background: #fff; height: auto; }
+  #app { position: static; display: block; padding: 0; }
+  #stage { display: block; }
+  #deck { transform: none !important; width: auto; height: auto; box-shadow: none; }
+  .slide { position: relative; display: flex !important; width: 960px; height: 720px; page-break-after: always; break-after: page; }
+  #notes { display: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage"><div id="deck"></div></div>
+  <aside id="notes" title="→ / Space: 次へ　← : 戻る　N: メモを閉じる・開く　F: 全画面">
+    <div class="nhead"><span class="pos"></span><span class="step"></span></div>
+    <div class="ntext"></div>
+  </aside>
+</div>
+<script>
+"use strict";
+const S = { band: "#002060", fg: "#2F2624", accent: "#0070C0", muted: "#6b7280", faint: "#b7c0cc", soft: "#e3ebf5", hl: "#e6f0fa", c1: "#3A8F3A", c2: "#8E44AD", c3: "#D9822B", bad: "#C0392B" };
+const FS = { lab: 19, sub: 16 };
+const MONO = "Consolas, 'BIZ UDGothic', monospace";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const bin = (n, w = 4) => { let s = n.toString(2); while (s.length < w) s = "0" + s; return s; };
+function T(x, y, s, o = {}) {
+  const a = [`x="${x}"`, `y="${y}"`, `font-size="${o.fs || (o.sub ? FS.sub : FS.lab)}"`, `fill="${o.fill || S.fg}"`, `text-anchor="${o.anchor || "start"}"`];
+  if (o.mono) a.push(`font-family="${MONO}"`);
+  if (o.bold) a.push(`font-weight="700"`);
+  return `<text ${a.join(" ")}>${esc(s)}</text>`;
+}
+const R = (x, y, w, h, o = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${o.fill || "#fff"}" stroke="${o.stroke || S.fg}" stroke-width="${o.sw || 1.5}"/>`;
+const L = (pts, o = {}) => `<polyline points="${pts.map(p => p.join(",")).join(" ")}" fill="none" stroke="${o.stroke || S.fg}" stroke-width="${o.sw || 2}"${o.arrow ? ` marker-end="url(#ar-${o.ac || "k"})"` : ""}/>`;
+const DOT = (x, y, c) => `<circle cx="${x}" cy="${y}" r="4" fill="${c || S.fg}"/>`;
+const mk = (id, c) => `<marker id="ar-${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`;
+const DEFS = `<defs>${mk("k", S.fg)}${mk("b", S.accent)}${mk("o", S.c3)}${mk("g", S.c1)}</defs>`;
+/* 図は縮めずに描く（viewBox の 1 単位 = 紙の 1px）。矢印の印の id は図ごとに変える（隠れた枚の印を参照すると描かれないため） */
+let svgNo = 0;
+const svg = (x0, y0, w, h, inner) => { const n = ++svgNo; return `<svg width="${w}" height="${h}" viewBox="${x0} ${y0} ${w} ${h}" xmlns="http://www.w3.org/2000/svg" font-family="'Yu Gothic UI','Yu Gothic','Noto Sans JP',sans-serif">${(DEFS + inner).replace(/ar-([kbog])/g, `ar${n}-$1`)}</svg>`; };
+const fig = (frames, w, h) => `<div class="fig" style="width:${w}px;height:${h}px">${frames.map((f, i) => `<div class="frame"${frames.length > 1 ? ` data-show="${i}"` : ""}>${f}</div>`).join("")}</div>`;
+/* 7〜10 枚目の機械の図は、紙の上の同じ位置に固定する（箇条書きの行数に左右されない） */
+const MTOP = 186;
+const figAt = (frames, w, h, top) => fig(frames, w, h).replace('class="fig" style="', `class="fig" style="position:absolute;left:30px;top:${top}px;`);
+const ul = items => `<ul class="b">${items.map(it => Array.isArray(it) ? `<ul>${it.map(x => `<li>${x}</li>`).join("")}</ul>` : `<li>${it}</li>`).join("")}</ul>`;
+const lead = s => `<div class="lead">${s}</div>`;
+const vt = v => `${bin(v, v >= 16 ? 5 : 4)} (${v})`;
+
+/* ---------- 機械の中の図（7〜10 枚目で同じ配置。同じ部品は同じ位置） ---------- */
+const IN1 = 140, IN2 = 270, B1 = 300, B2 = 320, CY = [170, 290];
+const NAMES = ["足し算の回路", "掛け算の回路"];
+/* 命令の欄の 1 つ。名前は枠の中の上に小さく、意味（mean）があれば値の下に小さく書く。隣の欄との間は少し空ける（枠を重ねない） */
+function field(x, y, w, val, label, col, mean) {
+  const h = mean === undefined ? 54 : 70;
+  let g = R(x + 2, y, w - 4, h, { stroke: col, sw: 2.5 }) + T(x + w / 2, y + 17, label, { fs: 12.5, anchor: "middle", fill: col }) + T(x + w / 2, y + 43, val, { mono: true, bold: true, anchor: "middle", fill: col });
+  if (mean) g += T(x + w / 2, y + 62, mean, { fs: 12.5, anchor: "middle", fill: col === S.faint ? S.faint : S.muted });
+  return g;
+}
+/* 横線が縦線をまたぐところの小さな山（右から左へ引く線用） */
+function hopLeft(x1, y, xh, x2, col, sw) {
+  return `<path d="M${x1},${y} L${xh + 7},${y} A7,7 0 0 0 ${xh - 7},${y} L${x2},${y}" fill="none" stroke="${col}" stroke-width="${sw}"/>`;
+}
+/* 命令 1 行を上に置き、各欄から入力へ線を引く。dim の行は線を引かず薄く描く。blank は欄を置かない空き */
+const FW = { calc: 60, reg: 60, n1: 110, n2: 110, blank: 60 };
+const FL = { calc: "計算", reg: "レジスタ", n1: "1 つ目の数", n2: "2 つ目の数" };
+const FC = { calc: S.accent, reg: S.c3, n1: S.c1, n2: S.c2 };
+const RTOP = -68, RBOT = 2;   // 命令の欄の上端と下端
+function instrRow(x0, parts, opt = {}) {
+  let g = "", x = x0;
+  const rowLab = opt.label ? T(x0 + parts.reduce((s, p) => s + FW[p.k], 0), -76, opt.label, { sub: true, anchor: "end", fill: opt.dim ? S.faint : S.band, bold: !opt.dim }) : "";
+  parts.forEach(p => {
+    const w = FW[p.k], cx = x + w / 2;
+    if (p.k !== "blank") {
+      const col = (opt.dim || p.off) ? S.faint : FC[p.k];
+      g += field(x, RTOP, w, p.v, FL[p.k], col, p.m || "");
+      if (!opt.dim) {
+        const lc = p.off ? S.faint : FC[p.k], sw = p.off ? 2 : 2.5;
+        if (p.k === "calc") g += L([[cx, RTOP], [cx, -104], [893, -104], [893, 118], [680, 118], [680, 130]], { stroke: lc, sw });
+        if (p.k === "reg") g += L([[cx, RBOT], [cx, 30], [160, 30], [160, 250], [190, 250]], { stroke: lc, sw });
+        if (p.k === "n1") g += L([[cx, RBOT], [cx, 90], [B1, 90]], { stroke: lc, sw });
+        if (p.k === "n2" && !opt.reg) g += L([[cx, RBOT], [cx, 106], [B2, 106]], { stroke: lc, sw }) + (cx > B1 ? "" : "");
+        if (p.k === "n2" && opt.reg) g += L([[cx, RBOT], [cx, 106]], { stroke: lc, sw }) + hopLeft(cx, 106, B1, 220, lc, sw) + L([[220, 106], [220, 226]], { stroke: lc, sw });
+      }
+    }
+    x += w;
+  });
+  return g + rowLab;
+}
+/* o: { a, b, inputs:'text'|'lines', sel, desc, out:'right'|'reg', reg:{ use, fb }, regVal, toReg } */
+function mach(o) {
+  let g = "";
+  const vals = [o.a + o.b, o.a * o.b];
+  if (o.inputs === "text") {
+    g += T(0, IN1 - 10, "1 つ目の数", {}) + T(110, IN1 - 10, vt(o.a), { mono: true, bold: true, fill: S.c1 });
+    g += L([[0, IN1], [B1, IN1]], { stroke: S.c1, sw: 2.5 });
+    g += T(0, IN2 - 10, "2 つ目の数", {}) + T(110, IN2 - 10, vt(o.b), { mono: true, bold: true, fill: S.c2 });
+    g += L([[0, IN2], [B2, IN2]], { stroke: S.c2, sw: 2.5 });
+  }
+  // 入口の回路（数を選ぶ回路）とレジスタから戻る線
+  if (o.reg) {
+    const use = o.reg.use;
+    g += R(190, 226, 60, 104);
+    g += T(214, 244, "0", { mono: true, sub: true, fill: use ? S.muted : S.c2, bold: !use }) + T(198, 305, "1", { mono: true, sub: true, fill: use ? S.c3 : S.muted, bold: !!use });
+    g += L(use ? [[190, 310], [218, 310], [235, 272], [250, 272]] : [[220, 226], [220, 250], [235, 272], [250, 272]], { stroke: use ? S.c3 : S.c2, sw: 3 });
+    g += L([[250, 272], [B2, 272]], { stroke: S.c2, sw: 2.5 });
+    g += T(220, 352, "数を選ぶ回路", { sub: true, anchor: "middle", bold: true }) + T(220, 372, "（マルチプレクサ）", { sub: true, anchor: "middle", fill: S.muted });
+    const fb = !!o.reg.fbActive;
+    g += L([[840, 264], [840, 400], [150, 400], [150, 310], [186, 310]], { stroke: fb ? S.c3 : S.faint, sw: fb ? 3 : 2, arrow: true, ac: fb ? "o" : "k" });
+    if (fb) g += T(500, 392, `レジスタに保ってある ${o.reg.fb} を、2 つ目の数として使う`, { sub: true, fill: S.c3, anchor: "middle" });
+  }
+  // 計算の回路
+  const b1top = o.inputs === "text" ? IN1 : 90, b2top = o.inputs === "text" ? 180 : (o.reg ? 180 : 106);
+  g += L([[B1, b1top], [B1, CY[1] - 10]], { stroke: S.c1, sw: 2.5 }) + L([[B2, b2top], [B2, CY[1] + 10]], { stroke: S.c2, sw: 2.5 });
+  for (let i = 0; i < 2; i++) {
+    const y = CY[i];
+    g += L([[B1, y - 10], [370, y - 10]], { stroke: S.c1 }) + DOT(B1, y - 10, S.c1);
+    g += L([[B2, y + 10], [370, y + 10]], { stroke: S.c2 }) + DOT(B2, y + 10, S.c2);
+    g += R(370, y - 28, 170, 56) + T(455, y + 7, NAMES[i], { anchor: "middle" });
+  }
+  if (o.sel === undefined) {
+    for (let i = 0; i < 2; i++) g += L([[540, CY[i]], [600, CY[i]]], { arrow: true }) + T(612, CY[i] + 7, vt(vals[i]), { mono: true, bold: true, fill: S.accent });
+    return g;
+  }
+  // 結果を選ぶ回路
+  for (let k = 0; k < 2; k++) {
+    const chosen = o.sel === k;
+    g += L([[540, CY[k]], [640, CY[k]]], { stroke: chosen ? S.accent : S.fg, sw: chosen ? 4 : 2 });
+    g += T(590, CY[k] - 9, vt(vals[k]), { mono: true, sub: true, anchor: "middle", fill: chosen ? S.accent : S.muted, bold: chosen });
+  }
+  g += R(640, 130, 80, 200);
+  for (let k = 0; k < 2; k++) g += T(648, CY[k] - 8, String(k), { mono: true, sub: true, fill: o.sel === k ? S.accent : S.muted, bold: o.sel === k });
+  g += L([[640, CY[o.sel]], [670, CY[o.sel]], [690, 230], [720, 230]], { stroke: S.accent, sw: 4 });
+  g += T(680, 352, "結果を選ぶ回路", { sub: true, anchor: "middle", bold: true }) + T(680, 372, "（マルチプレクサ）", { sub: true, anchor: "middle", fill: S.muted });
+  if (o.inputs === "text") {
+    g += L([[680, 92], [680, 130]], { stroke: S.accent, sw: 2.5 }) + T(680, 84, String(o.sel), { mono: true, bold: true, anchor: "middle", fill: S.accent }) + T(700, 112, "指定の線", { sub: true, fill: S.accent });
+  }
+  if (o.desc) g += T(730, 286, "指定の線の 0 と 1 で、", { sub: true }) + T(730, 308, "入力のうち 1 つを", { sub: true }) + T(730, 330, "出力に通す", { sub: true });
+  const v = vals[o.sel];
+  if (o.out === "right") {
+    g += L([[720, 230], [880, 230]], { stroke: S.accent, sw: 4, arrow: true, ac: "b" }) + T(800, 216, vt(v), { mono: true, bold: true, anchor: "middle", fill: S.accent });
+  } else {
+    const into = o.toReg !== false;
+    g += L([[720, 230], [760, 230]], { stroke: into ? S.accent : S.fg, sw: into ? 4 : 2, arrow: true, ac: into ? "b" : "k" });
+    g += R(765, 196, 120, 68, { stroke: S.c3, sw: 2.5 }) + T(825, 220, "レジスタ", { anchor: "middle", sub: true, fill: S.c3, bold: true }) + T(825, 250, vt(o.regVal), { mono: true, bold: true, anchor: "middle", fill: S.c3 });
+  }
+  return g;
+}
+
+/* ---------- 4 つの層の図（横） ---------- */
+function layersH(ex, w = 900) {
+  const names = ["プログラミング言語", "アセンブリ言語", "機械語", "回路"], via = ["コンパイラ", "アセンブラ", ""];
+  const bw = 186, gap = (w - 4 * bw) / 3, bh = 92;
+  let g = "";
+  for (let i = 0; i < 4; i++) {
+    const x = i * (bw + gap);
+    g += R(x, 30, bw, bh, { stroke: "#9aa6b8", sw: 1.5 });
+    g += T(x + bw / 2, 62, names[i], { bold: true, anchor: "middle" });
+    (ex[i] || "").split("\n").forEach((s, k) => { if (s) g += T(x + bw / 2, 92 + k * 22, s, { mono: i < 3, anchor: "middle", sub: true }); });
+    if (i < 3) {
+      g += L([[x + bw + 4, 76], [x + bw + gap - 4, 76]], { sw: 2.5, arrow: true });
+      if (via[i]) g += T(x + bw + gap / 2, 22, via[i], { sub: true, fill: S.muted, anchor: "middle" });
+    }
+  }
+  return svg(-1, 0, w + 2, 128, g);
+}
+
+/* ---------- 各ページ ---------- */
+const QUESTION = "なぜ言語で機械に計算を指示できるのか";
+const ANSWER = "計算機の中にはいろいろな計算を行う回路があり、回路の切り替えと使用順序、計算に使う数を 0 と 1 の並び（機械語）で書ける。決まった文法を守るテキスト（プログラミング言語）から機械語を作ることは、機械語のプログラム（コンパイラ）で行える。だから、テキストを機械語に変換して動かせば、テキストに書いた計算が行われる。";
+const PARTS = ["コンピュータとはどういう機械か", "機械語", "アセンブリ言語", "プログラミング言語"];
+const ASM1 = "MUL 3, 2", ASM2 = "ADD 5, R", MC1 = "1 0 0011 0010", MC2 = "0 1 0101 0000";
+
+const overview = title => ({
+  title,
+  body: lead(QUESTION) + ul([
+    "計算機の中には、いろいろな計算を行う回路がある",
+    "回路の切り替えと使用順序、計算に使う数は、0 と 1 の並び（<span class=\"em\">機械語</span>）で書ける",
+    "決まった文法を守るテキスト（<span class=\"em\">プログラミング言語</span>）から機械語を作ることは、機械語のプログラム（<span class=\"em\">コンパイラ</span>）で行える",
+    "テキストを機械語に変換して動かせば、テキストに書いた計算が行われる"
+  ]) + `<div style="flex:1"></div>` + fig([layersH(["5 + 3 * 2", `${ASM1}\n${ASM2}`, `${MC1}\n${MC2}`, "3 × 2 = 6\n5 + 6 = 11"])], 902, 128) + `<div style="flex:1"></div>`,
+  notes: `**問い**：${QUESTION}\n\n**答え**：${ANSWER}\n\nこの答えを、4 つの部分に分けて順に確かめる。\n\n下の図は、テキストが回路の入力になるまでに通る 4 つの層である。例の 5 + 3 * 2 が、各層でどう書かれるかを入れてある。最後に、この図の上で 5 + 3 * 2 を上から下までたどる。`
+});
+const toc = k => ({ title: "目次", body: `<ol class="toc">${PARTS.map((p, i) => `<li class="${i === k ? "cur" : ""}"><span class="no">${i + 1}.</span>${p}</li>`).join("")}</ol>`, notes: `ここから「${PARTS[k]}」の部分に入る。` + ["", "前の部分で分かれた問いのうち、機械がどんな形の指定を受け付け、なぜそのとおりに動くのかに答える。", "ここから、人が書いたテキストがどうやって機械語になるのかに移る。まず、機械語の命令を名前で書いたテキストから見る。", "最後に、人が考える計算の形で書いたテキストから見る。"][k] });
+
+const slides = [];
+slides.push({ cover: true, title: QUESTION, sub: "機械語、アセンブリ言語、プログラミング言語", notes: "" });
+slides.push(overview("概要"));
+slides.push(toc(0));
+
+// 1 コンピュータ
+slides.push({
+  title: "コンピュータ",
+  body: lead("行う計算を外から指定できる機械である") + ul(["足し算だけの回路は、別の計算をさせるには作り直すしかない", "コンピュータは回路を作り直さず、指定（<span class=\"em\">プログラム</span>）を取り替える"]) +
+    fig([svg(0, 0, 900, 260, (() => {
+      let g = T(200, 24, "足し算だけの回路", { bold: true, anchor: "middle", fill: S.band });
+      g += T(30, 128, "5", { mono: true, bold: true }) + T(30, 188, "3", { mono: true, bold: true });
+      g += L([[50, 122], [140, 122]], { sw: 2.5 }) + L([[50, 182], [140, 182]], { sw: 2.5 });
+      g += R(140, 92, 140, 120) + T(210, 158, "足し算", { anchor: "middle" });
+      g += L([[280, 152], [340, 152]], { sw: 2.5, arrow: true }) + T(352, 159, "8", { mono: true, bold: true, fill: S.accent });
+      g += L([[440, 30], [440, 280]], { stroke: "#c6cfdb", sw: 2 });
+      g += T(680, 24, "コンピュータ", { bold: true, anchor: "middle", fill: S.band });
+      g += R(560, 44, 240, 44, { stroke: S.accent, sw: 2.5 }) + T(680, 73, "指定（プログラム）", { anchor: "middle", fill: S.accent, bold: true });
+      g += L([[680, 88], [680, 120]], { stroke: S.accent, sw: 2.5, arrow: true, ac: "b" });
+      g += T(490, 164, "5", { mono: true, bold: true }) + T(490, 224, "3", { mono: true, bold: true });
+      g += L([[510, 158], [580, 158]], { sw: 2.5 }) + L([[510, 218], [580, 218]], { sw: 2.5 });
+      g += R(580, 124, 200, 124) + T(680, 182, "いろいろな", { anchor: "middle" }) + T(680, 208, "計算の回路", { anchor: "middle" });
+      g += L([[780, 186], [840, 186]], { sw: 2.5, arrow: true }) + T(852, 193, "?", { mono: true, bold: true, fill: S.accent });
+      return g;
+    })())], 900, 260) +
+    `<div style="flex:1"></div>` + ul(["ここから問いが 2 つに分かれる", ["機械は、どんな形の指定を受け付け、なぜそのとおりに動くのか → 機械語", "人が書いたテキストは、どうやってその形になるのか → アセンブリ言語、プログラミング言語"]]),
+  notes: "コンピュータは、**数の計算をする電子機器**である。\n\n2 つの数を入れると和が出てくるだけの回路も作れる。しかし、この回路に別の計算をさせるには、回路を作り直すしかない。\n\nコンピュータは回路を作り直さない。どの数に、どの計算を、どの順に行うかを、機械の外から**指定**として与える。この指定を**プログラム**という。\n\nここから問いは 2 つに分かれる。\n- 機械はどんな形の指定を受け付け、なぜそのとおりに動くのか（機械語の部分）\n- 人が書いたテキストが、どうやってその形になるのか（アセンブリ言語とプログラミング言語の部分）"
+});
+slides.push(toc(1));
+// 2 数の表し方（例は「例」の枠に入れる）
+{
+  const bits = [0, 1, 0, 1], size = [8, 4, 2, 1], pow = ["2³ = 8", "2² = 4", "2¹ = 2", "2⁰ = 1"];
+  const X0 = 150, CWD = 170, cx = k => X0 + CWD * k + CWD / 2, LINE = "#9aa6b8";
+  const cell = (x, y, w, h, head) => R(x, y, w, h, { fill: head ? S.soft : "#fff", stroke: LINE, sw: 1 });
+  let g = "";
+  // 表の上に、電線の位置に合わせて 0 と 1
+  bits.forEach((b, k) => { g += T(cx(k), 34, b, { fs: 30, mono: true, bold: true, anchor: "middle", fill: b ? S.accent : S.fg }); });
+  const rows = [["", 50], ["電圧", 90], ["桁の大きさ", 130]];
+  rows.forEach(([name, y], r) => {
+    g += cell(0, y, X0, 40, true) + (name ? T(14, y + 27, name, { bold: true, fill: S.band }) : "");
+    for (let k = 0; k < 4; k++) {
+      g += cell(X0 + CWD * k, y, CWD, 40, r === 0);
+      const txt = r === 0 ? `電線 ${k + 1}` : r === 1 ? (bits[k] ? "高" : "低") : pow[k];
+      const on = r > 0 && bits[k];
+      g += T(cx(k), y + 27, txt, { anchor: "middle", mono: r === 2, bold: r === 0 || on, fill: r === 0 ? S.band : on ? S.accent : S.fg });
+    }
+  });
+  // 電圧が高い桁の大きさだけを下へ引き出して足す
+  [1, 3].forEach(k => { g += L([[cx(k), 172], [cx(k), 206]], { stroke: S.accent, sw: 2, arrow: true, ac: "b" }); });
+  g += T(cx(1), 236, "4", { fs: 24, mono: true, bold: true, anchor: "middle", fill: S.accent }) + T(cx(2), 236, "+", { fs: 24, mono: true, bold: true, anchor: "middle" }) +
+    T(cx(3), 236, "1", { fs: 24, mono: true, bold: true, anchor: "middle", fill: S.accent }) + T(cx(3) + 30, 236, "= 5", { fs: 24, mono: true, bold: true });
+  slides.push({
+    title: "数の表し方",
+    body: lead("電線の電圧の高低を 0 と 1 として読み、その並びを 2 進数として数にする") +
+      ul(["電圧が高い電線は 1、低い電線は 0", "2 進数の桁は、右から 1、2、4、8 の大きさを表す"]) +
+      `<div class="ex" style="margin-top:8px"><span class="lab">例：0101<sub>(2)</sub> = 5<sub>(10)</sub></span>${svg(0, 0, 860, 246, g)}</div>`,
+    notes: "機械の中では、電線の電圧が**高い状態を 1、低い状態を 0** として扱う。電線を並べると 0 と 1 の並びになり、それを 2 進数として読めば数になる。\n\n10 進数では、右から 1 の位、10 の位、100 の位と 10 倍ずつ大きくなる。2 進数では、右から **1、2、4、8 と 2 倍ずつ**大きくなる。\n\n例の 0101 では、電圧が高い電線 2 と電線 4 の桁の大きさ 4 と 1 を足して **5** になる。"
+  });
+}
+// 3 計算を行う回路
+slides.push({
+  title: "計算を行う回路",
+  body: lead("外から入った 2 つの数がすべての回路に入り、どの回路も常に結果を出している") + ul(["それぞれの回路がするのは 1 つの計算だけ"]) +
+    figAt([svg(0, -112, 900, 522, mach({ a: 3, b: 2, inputs: "text" }))], 900, 522, MTOP),
+  notes: "計算は**回路**が行う。足し算の回路は、2 つの数の並びを入力に入れると、和の並びが出力に現れるように組んである。\n\nここでは**足し算の回路と掛け算の回路**の 2 つを考える。外から入った同じ 2 つの数 3 と 2 が両方の回路に入り、足し算の回路からは 5、掛け算の回路からは 6 が、**常に**出ている。\n\nそれぞれの回路がするのは、1 つの計算だけである。\n\n口頭：回路の中身（AND、OR、NOT、トランジスタ）は補足に回す。"
+});
+// 4 計算の指定
+slides.push({
+  title: "計算の指定",
+  body: lead("指定の線の 0 と 1 で、先へ通る結果が決まる") + ul(["どの並びでどの回路が選ばれるかは、回路を設計する人が決める"]) +
+    figAt([
+      svg(0, -112, 900, 522, mach({ a: 3, b: 2, inputs: "text", sel: 0, out: "right", desc: true })),
+      svg(0, -112, 900, 522, mach({ a: 3, b: 2, inputs: "text", sel: 1, out: "right", desc: true }))
+    ], 900, 522, MTOP),
+  notes: "回路の後ろに、**どの回路の結果を先へ通すかを決める回路**を置く。指定の線の 0 と 1 に応じて、入力のうち 1 つを出力に通す回路で、標準の名前を**マルチプレクサ**という。\n\n線が 0 なら足し算の結果 5、1 なら掛け算の結果 6 が通る。数は同じまま、**線を変えるだけで、出てくる結果が変わる**。\n\n0 が足し算になるのは、そのように配線したからである。0 という数に足し算の性質があるわけではない。どの並びでどの回路が選ばれるかは、**回路を設計する人が決めて公表する**。\n\n回路が 4 つあれば、指定の線を 2 本にして 00、01、10、11 で選ぶ。"
+});
+/* 図の中の「例」の札（例の図の左上に置く） */
+const exTab = (x, y) => R(x, y, 44, 26, { fill: S.band, stroke: S.band, sw: 1 }) + T(x + 22, y + 19, "例", { sub: true, anchor: "middle", fill: "#fff", bold: true });
+const ROW1 = [{ k: "calc", v: "1", m: "掛け算" }, { k: "reg", v: "0", m: "使わない", off: true }, { k: "n1", v: "0011", m: "3" }, { k: "n2", v: "0010", m: "2" }];
+const ROW2 = [{ k: "calc", v: "0", m: "足し算" }, { k: "reg", v: "1", m: "使う" }, { k: "n1", v: "0101", m: "5" }, { k: "n2", v: "0000", m: "使わない", off: true }];
+// 5 命令（命令の欄から入力へ直接線を引く。同じ値を 2 か所に書かない）
+slides.push({
+  title: "命令",
+  body: lead("計算の指定と、計算に使う数を並べた 0 と 1 の並びである") + ul(["命令の各部分が、そのまま回路の入力になる"]) +
+    figAt([svg(0, -112, 900, 522, exTab(0, -112) + instrRow(160, [{ k: "calc", v: "1", m: "掛け算" }, { k: "blank" }, { k: "n1", v: "0011", m: "3" }, { k: "n2", v: "0010", m: "2" }]) + mach({ a: 3, b: 2, inputs: "lines", sel: 1, out: "right" }))], 900, 522, MTOP),
+  notes: "指定の線に入れる 0 と 1 と、計算に使う 2 つの数を並べた 1 組の 0 と 1 を、**命令**という。1 つの命令が、1 回の計算を指定する。\n\n例の 1 0011 0010 は「掛け算、3、2」で、それぞれの部分が線を通って回路の入力に入り、6 が出る。\n\n機械が指定のとおりに動くのは、命令を読んで理解するからではない。**命令が回路の入力の電圧になり、その電圧で通り道が決まる**からである。"
+});
+// 6 レジスタ（2 つの命令を並べ、今の命令以外は薄くする。2 つ目の命令は、レジスタの数を使う段と結果を保つ段に分ける）
+slides.push({
+  title: "レジスタ",
+  body: lead("計算の結果を 1 つ保っておき、次の計算に使えるようにする回路である") +
+    figAt([
+      svg(0, -112, 900, 522, exTab(0, -112) + instrRow(160, ROW1, { label: "1 番目", reg: true }) + instrRow(540, ROW2, { label: "2 番目", dim: true }) + mach({ a: 3, b: 2, inputs: "lines", sel: 1, out: "reg", reg: { use: 0 }, regVal: 6 })),
+      svg(0, -112, 900, 522, exTab(0, -112) + instrRow(160, ROW1, { label: "1 番目", dim: true }) + instrRow(540, ROW2, { label: "2 番目", reg: true }) + mach({ a: 5, b: 6, inputs: "lines", sel: 0, out: "reg", reg: { use: 1, fb: 6, fbActive: true }, regVal: 6, toReg: false })),
+      svg(0, -112, 900, 522, exTab(0, -112) + instrRow(160, ROW1, { label: "1 番目", dim: true }) + instrRow(540, ROW2, { label: "2 番目", reg: true }) + mach({ a: 5, b: 6, inputs: "lines", sel: 0, out: "reg", reg: { use: 1, fb: 6 }, regVal: 11 }))
+    ], 900, 522, MTOP),
+  notes: "数を 1 つ保っておく回路を**レジスタ**という。結果を選ぶ回路の出力をレジスタにつなぎ、計算の結果を保つ。\n\n回路の入口にも、数を選ぶ回路（マルチプレクサ）を置く。2 つ目の数として、命令に書いた数を使うか、レジスタに保ってある数を使うかを、命令の中の 1 桁（**レジスタを使う桁**）で選ぶ。前の枚で見た「指定の線の 0 と 1 で通るものが決まる」を、もう 1 か所で使っているだけである。\n\n- コマ 1：1 番目の命令で、3 と 2 が掛け算の回路を通り、**6 がレジスタに保たれる**。\n- コマ 2：2 番目の命令で、入口の回路がレジスタの 6 を通し、5 と足されて 11 が出る。\n- コマ 3：11 がレジスタに保たれる。\n\n2 番目の命令の 2 つ目の数（0000）は使わないので、薄くしてある。"
+});
+// 7 命令の並びと実行の順序（メモリの行を取り出して計算機に入れる。命令を 2 か所に書かない）
+{
+  const frame = k => {
+    let g = T(62, 18, "メモリ", { bold: true, fill: S.band });
+    [ROW1, ROW2].forEach((row, i) => {
+      const y = 30 + i * 80, on = i === k;
+      g += T(0, y + 42, `${i + 1} 番目`, { sub: true, fill: on ? S.band : S.faint, bold: on });
+      let x = 62;
+      row.forEach(p => { g += field(x, y, FW[p.k], p.v, FL[p.k], on && !p.off ? FC[p.k] : S.faint, p.m); x += FW[p.k]; });
+    });
+    const yc = 65 + k * 80;
+    g += L([[408, yc + 6], [486, yc + 6]], { stroke: S.accent, sw: 3, arrow: true, ac: "b" }) + T(446, yc - 8, "取り出す", { sub: true, anchor: "middle", fill: S.accent });
+    g += R(492, 30, 300, 150, { stroke: S.band, sw: 2.5 }) + T(642, 72, "計算機", { anchor: "middle", bold: true, fill: S.band });
+    g += T(642, 118, k === 0 ? "3 × 2 = 6" : "5 + 6 = 11", { mono: true, bold: true, anchor: "middle", fill: S.accent });
+    if (k === 1) g += T(642, 150, "6 は 1 番目の結果", { sub: true, anchor: "middle", fill: S.muted });
+    return g;
+  };
+  slides.push({
+    title: "命令の並びと実行の順序",
+    body: lead("命令を並べて保っておき、1 つずつ順に回路へ入れる") + ul(["命令は<span class=\"em\">メモリ</span>（情報を保つもの）に、行う順に並べて保つ", "メモリに並べた命令の全体がプログラムで、この 0 と 1 の書き方が<span class=\"em\">機械語</span>"]) +
+      `<div style="flex:1"></div>` + fig([svg(0, 0, 900, 190, frame(0)), svg(0, 0, 900, 190, frame(1))], 900, 190) + `<div style="flex:1.4"></div>`,
+    notes: "命令も 0 と 1 の並びなので、情報を保つもの（**メモリ**）に保っておける。行いたい順に命令を並べて保ち、一定の間隔で来る電気信号のたびに 1 つずつ取り出して、計算機の回路へ入れる。\n\n1 番目の命令で 3 × 2 = 6 が計算されてレジスタに保たれ、2 番目の命令でその 6 と 5 が足されて 11 になる。\n\nメモリに並べた命令の全体が、最初に述べた**プログラム**で、この 0 と 1 による書き方を**機械語**という。機械が直接受け付ける指定は、これだけである。\n\n口頭：計算の回路と、命令を順に入れる仕組みをまとめた部品が CPU である。"
+  });
+}
+slides.push(toc(2));
+// 9 アセンブリ言語とアセンブラ（機械語を読みやすく書く言語として、これまでの図の命令をこう書けると示す）
+const CODES = ASM1.split("").map(c => c.charCodeAt(0));
+const isName = i => i <= 2, isDigit = i => ASM1[i] >= "0" && ASM1[i] <= "9";
+const CW = 10.45; // 等幅の文字 1 つの幅（図の中の 19px の文字）
+/* アセンブリ言語の 1 行。cols は文字の位置ごとの色（無ければ黒） */
+function asmLine(x, y, line, cols = {}) {
+  let g = "";
+  line.split("").forEach((ch, i) => { if (ch !== " ") g += T(x + i * CW, y, ch, { mono: true, bold: true, fill: cols[i] || S.fg }); });
+  return g;
+}
+const COL1 = { 0: S.accent, 1: S.accent, 2: S.accent, 4: S.c1, 7: S.c2 };   // MUL 3, 2
+const COL2 = { 0: S.accent, 1: S.accent, 2: S.accent, 4: S.c1, 7: S.c3 };   // ADD 5, R
+{
+  const rows = (dimAsm) => {
+    let g = T(540, 20, "機械語（これまでの図の命令）", { sub: true, bold: true, fill: S.band });
+    [ROW1, ROW2].forEach((row, i) => {
+      let x = 540;
+      row.forEach(p => { g += field(x, 34 + i * 80, FW[p.k], p.v, FL[p.k], p.off ? S.faint : FC[p.k], p.m); x += FW[p.k]; });
+    });
+    return g;
+  };
+  const asm = () => T(0, 20, "アセンブリ言語（テキスト）", { sub: true, bold: true, fill: S.band }) +
+    R(0, 34, 300, 150) + asmLine(40, 76, ASM1, COL1) + asmLine(40, 156, ASM2, COL2) +
+    L([[300, 110], [528, 110]], { sw: 3, arrow: true }) + T(414, 98, "アセンブラ", { anchor: "middle", bold: true, fill: S.band }) + T(414, 136, "置き換えるプログラム", { sub: true, anchor: "middle", fill: S.muted });
+  slides.push({
+    title: "アセンブリ言語とアセンブラ",
+    body: lead("アセンブリ言語は機械語を名前と 10 進数で書く言語で、アセンブラがそれを機械語に置き換える") +
+      ul(["ADD は足し算（0）、MUL は掛け算（1）、R はレジスタの数を使う（レジスタの桁が 1）", "1 行が 1 つの命令。テキストは、そのままでは回路の入力にならない", "置き換えは、手順 1（名前）と手順 2（数字）の 2 つで行う"]) +
+      fig([svg(0, 0, 900, 190, rows()), svg(0, 0, 900, 190, rows() + asm())], 900, 190),
+    notes: "これまでの図では、命令を 0 と 1 の並びとして書いてきた。0 と 1 の並びは、人が書くにも読むにも向かない。\n\nそこで、計算の指定に**名前**を付け（足し算は ADD、掛け算は MUL）、数を 10 進数で書く。レジスタに保ってある数を使うときは **R** と書く。この書き方を**アセンブリ言語**という。1 行が 1 つの命令に当たり、同じ色の部分が同じ欄に対応する。\n\nただし、テキストはそのままでは回路の入力にならない。テキストを機械語に置き換える**プログラム**が要り、これを**アセンブラ**という。\n\nアセンブリ言語の 1 行には、**名前**（MUL）と**数字**（3、2）の 2 種類のものが書かれていて、置き換え方が違う。行に書いてある順に、手順 1（名前）、手順 2（数字）と見ていく。"
+  });
+}
+/* 手順 1、2 の枚で共通の図。上にテキストの文字と数、下に機械語の欄（欄は対応する文字の真下に置く） */
+const SX = { calc: 62, reg: 165, n1: 229, n2: 421 };
+function stepFig(o) {
+  let g = T(0, 14, "テキスト「MUL 3, 2」", { sub: true, fill: S.muted });
+  ASM1.split("").forEach((ch, i) => {
+    const x = i * 64, on = o.hi(i), col = on ? o.col : S.faint;
+    g += R(x, 24, 56, 40, { stroke: "#c6cfdb", sw: 1.5 }) + T(x + 28, 51, ch === " " ? "空白" : ch, { anchor: "middle", mono: ch !== " ", sub: true, fill: on ? S.muted : S.faint });
+    g += T(x + 28, 98, CODES[i], { anchor: "middle", mono: true, bold: on, fs: on ? 26 : 19, fill: on ? col : S.faint });
+  });
+  g += T(0, 238, "出す機械語", { sub: true, bold: true, fill: S.band });
+  const MEAN = { calc: { "1": "掛け算", "0": "足し算" }, reg: { "0": "使わない", "1": "使う" }, n1: { "0011": "3" }, n2: { "0010": "2" } };
+  ["calc", "reg", "n1", "n2"].forEach(k => {
+    const v = o.out[k];
+    const off = k === "reg" && v === "0";
+    g += field(SX[k], 250, FW[k], v || "", FL[k], !v ? "#b7c0cc" : off ? S.faint : FC[k], v ? MEAN[k][v] : "");
+  });
+  return g + (o.extra || "");
+}
+// 10 手順 1
+{
+  const table = () => {
+    let g = T(560, 112, "対応表（設計した人が決めたもの）", { sub: true, bold: true, fill: S.band });
+    [["65 68 68", "ADD", "0"], ["77 85 76", "MUL", "1"]].forEach((r, i) => {
+      const y = 122 + i * 44, on = i === 1;
+      g += R(560, y, 340, 44, { fill: on ? S.hl : "#fff", stroke: on ? S.accent : S.fg, sw: on ? 2.5 : 1.5 });
+      g += T(574, y + 29, r[0], { mono: true, bold: on, fill: on ? S.accent : S.fg }) + T(680, y + 29, `（${r[1]}）なら`, { sub: true, fill: on ? S.accent : S.fg }) + T(790, y + 29, `${r[2]} を指定`, { bold: on, fill: on ? S.accent : S.fg });
+    });
+    g += T(560, 236, "数を比べ、結果によって次に行う命令を変える", { sub: true, fill: S.muted });
+    return g;
+  };
+  const arrows = L([[184, 92], [552, 140]], { stroke: S.accent, sw: 2.5, arrow: true, ac: "b" }) + L([[560, 188], [92, 188], [92, 246]], { stroke: S.accent, sw: 2.5, arrow: true, ac: "b" });
+  const f1 = stepFig({ hi: isName, col: S.accent, out: {} });
+  const f2 = stepFig({ hi: isName, col: S.accent, out: { calc: "1" }, extra: table() + arrows });
+  slides.push({
+    title: "手順 1：名前を計算の指定に置き換える",
+    body: lead("文字コードを対応表の行と比べ、一致した行の指定を出す") + ul(["機械の中では、文字は文字ごとに決めた数（<span class=\"em\">文字コード</span>）で保たれている：M は 77、U は 85、L は 76"]) +
+      figAt([svg(0, 0, 900, 364, f1), svg(0, 0, 900, 364, f2)], 900, 364, MTOP),
+    notes: "機械が保てるのは数だけなので、**文字も、文字ごとに決めた数として保たれる**。この数を**文字コード**という。MUL は、機械の中では 77、85、76 という文字コードの並びである。\n\n名前と計算の指定の対応は、回路を設計した人が決めた表でしか決まらない。そこで、テキストの文字コードを**表の行と比べ、一致した行の指定を出す**。\n- 65、68、68（ADD）なら 0\n- 77、85、76（MUL）なら 1\n\nMUL の行と一致するので、機械語の最初の欄に **1** が入る。残りの欄は、次の手順で埋める。\n\n口頭：2 行目の R も、同じように文字コード（82）を比べて見分ける。"
+  });
+}
+// 11 手順 2
+{
+  const arr = (i, k, col) => {
+    const x = i * 64 + 28;
+    return L([[x, 108], [x, 244]], { stroke: col, sw: 2.5, arrow: true, ac: "g" }) + T(x + 10, 180, "− 48", { mono: true, bold: true, fill: col });
+  };
+  const f1 = stepFig({ hi: isDigit, col: S.c1, out: { calc: "1", n1: "0011" }, extra: arr(4, "n1", S.c1) });
+  const f2 = stepFig({ hi: isDigit, col: S.c1, out: { calc: "1", reg: "0", n1: "0011", n2: "0010" }, extra: arr(4, "n1", S.c1) + arr(7, "n2", S.c1) + T(195, 340, "数字なので 0", { fs: 13, anchor: "middle", fill: S.muted }) + T(195, 358, "（R なら 1）", { fs: 13, anchor: "middle", fill: S.muted }) });
+  slides.push({
+    title: "手順 2：数字の文字を数に置き換える",
+    body: lead("文字コードから 48 を引くと、その数字が表す数になる") +
+      figAt([svg(0, 0, 900, 364, f1), svg(0, 0, 900, 364, f2)], 900, 364, MTOP),
+    notes: "数字も文字の 1 つなので、「3」という文字は 51、「2」という文字は 50 として保たれていて、**数の 3 や 2 としては保たれていない**。\n\n文字コードの表は、「0」から「9」までを **48 から 57 に順に並べて**決めてある。そのため、文字コードから **48 を引く**と、その数字が表す数になる。\n- 51 − 48 = 3 → 0011\n- 50 − 48 = 2 → 0010\n\n「48 を引く」という計算が、そのまま変換のプログラムになる。\n\n2 つ目の数の欄に数字が書いてあるので、レジスタを使う桁は 0 にする（R が書いてあれば 1）。これで機械語の欄がすべて埋まり、**1 0 0011 0010** になる。\n\n口頭：数字が 2 桁以上のときは、それまでの結果を 10 倍して次の桁を足す計算が加わる。"
+  });
+}
+// 12 アセンブラも機械語のプログラム
+{
+  let g = T(0, 20, "入力：テキスト", { sub: true, fill: S.band, bold: true });
+  g += R(0, 32, 250, 80) + asmLine(30, 68, ASM1, COL1) + T(125, 98, CODES.join(" "), { anchor: "middle", mono: true, fs: 13, fill: S.muted });
+  g += L([[250, 72], [305, 72]], { arrow: true });
+  g += T(310, 20, "アセンブラ（0 と 1 で書いた命令の並び）", { sub: true, fill: S.band, bold: true });
+  g += R(310, 32, 300, 110, { stroke: S.band, sw: 2.5 });
+  g += T(330, 72, "手順 1：表の行と比べる", { fill: S.accent, bold: true }) + T(330, 112, "手順 2：48 を引く", { fill: S.c1, bold: true });
+  g += L([[610, 72], [650, 72]], { arrow: true });
+  g += T(655, 20, "出力：機械語", { sub: true, fill: S.band, bold: true });
+  let x = 655;
+  ROW1.forEach(p => { const w = p.k === "calc" || p.k === "reg" ? 52 : 70; g += field(x, 45, w, p.v, "", p.off ? S.faint : FC[p.k]); x += w; });
+  slides.push({
+    title: "アセンブラも機械語のプログラム",
+    body: lead("2 つの手順の命令を並べて、0 と 1 で書いたものである") + ul(["アセンブラが動いている間、CPU が行っているのは次の繰り返しだけ", ["数を取り出す", "回路に通す", "結果によって次の命令を変える", "結果を保つ"]]) + fig([svg(0, 0, 900, 150, g)], 900, 150),
+    notes: "2 つの手順はどちらも、比べる、引く、結果によって次の命令を変える、といった**命令の並び**として書ける。それを 0 と 1 で書いたものが**アセンブラ**である。つまり、アセンブラも機械語のプログラムである。\n\nアセンブラが動いている間に CPU が行っているのは、**数を取り出す、回路に通す、結果によって次の命令を変える、保つ**、の繰り返しだけで、MUL という語を理解してはいない。\n\n口頭：最初のアセンブラは、人が機械語で直接書いた。"
+  });
+}
+slides.push(toc(3));
+// 14 式と命令の違い（左に人が書く式、右に自動で作りたいアセンブリ言語）
+{
+  let g = T(150, 20, "人が書きたい形（式）", { sub: true, fill: S.band, bold: true, anchor: "middle" });
+  g += R(0, 34, 300, 120) + T(150, 102, "5 + 3 * 2", { fs: 26, mono: true, bold: true, anchor: "middle" });
+  g += L([[300, 94], [588, 94]], { sw: 3, arrow: true }) + T(444, 82, "自動で置き換えたい", { anchor: "middle", bold: true, fill: S.band }) + T(444, 124, "?", { fs: 28, mono: true, bold: true, anchor: "middle", fill: S.accent });
+  g += T(745, 20, "アセンブリ言語", { sub: true, fill: S.band, bold: true, anchor: "middle" });
+  g += R(595, 34, 300, 120) + asmLine(660, 82, ASM1) + asmLine(660, 128, ASM2);
+  slides.push({
+    title: "式と命令の違い",
+    body: lead("式は、アセンブリ言語のような簡単な置き換えの規則では翻訳できない") +
+      ul(["人は左のように書き、右は機械に自動で作らせたい", "式には複数の計算が混ざっていて、1 語ずつの置き換えでは命令にならない", ["どの計算を先に行うか", "途中の結果を、どう次の計算へ渡すか"]]) +
+      fig([svg(0, 0, 900, 164, g)], 900, 164),
+    notes: "人が書きたいのは、左の **5 + 3 * 2** のような式である。右のアセンブリ言語は、機械に**自動で**作らせたい。\n\nアセンブリ言語は、名前を 1 つずつ命令に置き換える**簡単な規則**で機械語にできた。式には**複数の計算が混ざっていて**、途中の結果はどこにも書かれていないので、同じやり方では命令にならない。\n\n機械語にするには、次を決める必要がある。\n- どの計算を先に行うか\n- 途中の結果を、どう次の計算へ渡すか\n\n口頭：左から順に命令にすると、5 + 3 = 8 に 2 を掛けて 16 になってしまう。掛け算を先に行う決まりに従えば、正しくは 11 である。"
+  });
+}
+// 15 コンパイラ（式を木にして、下から取り出す。色は今取り出しているところだけ）
+{
+  // テキスト、木、アセンブリ言語の 3 つのエリアを横に並べ、エリアの間を水平の矢印でつなぐ。木のエリアの中に、下から上へ処理する矢印を置く。
+  // 状態: on は今取り出しているところ（強調）、off は説明に関係しないところ（灰色）、それ以外は黒
+  const col = st => st === "on" ? S.accent : st === "off" ? S.faint : S.fg;
+  const node = (x, y, s, st) => `<circle cx="${x}" cy="${y}" r="24" fill="#fff" stroke="${col(st)}" stroke-width="${st === "on" ? 3 : 1.5}"/>` + T(x, y + 7, s, { anchor: "middle", mono: true, bold: true, fill: col(st) });
+  const P = { plus: [400, 78], five: [320, 160], mul: [480, 160], three: [425, 242], two: [535, 242] };
+  const AREA = "#c6cfdb", AY = 34, AH = 250, MID = 159;
+  const area = (x, w, title) => R(x, AY, w, AH, { stroke: AREA, sw: 1.5 }) + T(x + w / 2, 24, title, { sub: true, fill: S.band, bold: true, anchor: "middle" });
+  // hi: 0 木を作る、1 下の * を取り出す、2 上の + を取り出す
+  const fr = (hi) => {
+    let g = area(0, 200, "入力のテキスト") + area(250, 360, "木") + area(660, 240, "アセンブリ言語");
+    g += T(100, MID + 8, "5 + 3 * 2", { mono: true, bold: true, anchor: "middle", fill: hi ? S.faint : S.fg });
+    g += L([[204, MID], [246, MID]], { sw: 2.5, arrow: true, stroke: hi ? S.faint : S.fg });
+    g += L([[614, MID], [656, MID]], { sw: 2.5, arrow: true, stroke: hi ? S.fg : S.faint });
+    const st = {
+      0: { plus: "", five: "", mul: "", three: "", two: "", e_p5: "", e_pm: "", e_m3: "", e_m2: "" },
+      1: { plus: "off", five: "off", mul: "on", three: "", two: "", e_p5: "off", e_pm: "off", e_m3: "on", e_m2: "on" },
+      2: { plus: "on", five: "", mul: "", three: "off", two: "off", e_p5: "on", e_pm: "on", e_m3: "off", e_m2: "off" }
+    }[hi];
+    const e = (a, b, k) => L([P[a], P[b]], { stroke: col(st[k]), sw: st[k] === "on" ? 3 : 2 });
+    g += e("plus", "five", "e_p5") + e("plus", "mul", "e_pm") + e("mul", "three", "e_m3") + e("mul", "two", "e_m2");
+    g += node(...P.plus, "+", st.plus) + node(...P.five, "5", st.five) + node(...P.mul, hi === 2 ? "6" : "*", st.mul) + node(...P.three, "3", st.three) + node(...P.two, "2", st.two);
+    if (hi === 2) g += T(510, 172, "（R）", { sub: true, bold: true, fill: S.accent });
+    // 木の中の処理の向き（下から上へ）
+    if (hi) g += L([[588, 262], [588, 62]], { sw: 2, arrow: true, stroke: S.muted }) + `<text x="602" y="162" font-size="14" fill="${S.muted}" text-anchor="middle" transform="rotate(90 602 162)">下から順に処理</text>`;
+    else g += T(262, 278, "* が + の下にあるので、掛け算が先", { fs: 14, fill: S.muted });
+    // アセンブリ言語のエリア
+    if (hi >= 1) g += R(680, 96, 200, 46, { stroke: hi === 1 ? S.accent : S.faint, sw: hi === 1 ? 2.5 : 1.5 }) + T(700, 126, ASM1, { mono: true, bold: true, fill: hi === 1 ? S.fg : S.faint });
+    if (hi >= 2) g += R(680, 166, 200, 46, { stroke: S.accent, sw: 2.5 }) + asmLine(700, 196, ASM2, { 7: S.accent }) + T(680, 240, "下の結果 6 が、", { sub: true }) + T(680, 262, "上の計算の R になる", { sub: true });
+    return g;
+  };
+  const f1 = fr(0), f2 = fr(1), f3 = fr(2);
+  slides.push({
+    title: "コンパイラ",
+    body: lead("書き方の規則に従ってテキストを木に組み立て、下から順にアセンブリ言語の行として取り出すプログラムである") +
+      ul(["掛け算を先に行うことが、* が + の下にあるという形で表れる", "書き方の規則とコンパイラを合わせたものが<span class=\"em\">プログラミング言語</span>"]) +
+      fig([svg(0, 0, 900, 290, f1), svg(0, 0, 900, 290, f2), svg(0, 0, 900, 290, f3)], 900, 290),
+    notes: "コンパイラは、書き方の規則（**掛け算を先に行う**ことを含む）に従って、式を**木**の形に組み立てる。5 + 3 * 2 は、+ の下に 5 と *、* の下に 3 と 2 がある木になる。掛け算を先に行うことが、**「*」が「+」の下にある**という形で見える。\n\n木を**下から順に取り出す**と、アセンブリ言語の行の順になる。\n- コマ 2：下の * から MUL 3, 2\n- コマ 3：上の + から ADD 5, R\n\n下の計算の結果 6 が上の計算に入るところが、**レジスタに保ってある数（R）**である。こうして出る 2 行は、アセンブリ言語の枚で見た 2 行と同じである。\n\n書き方の規則と、それに従って置き換えるコンパイラを合わせたものが**プログラミング言語**である。CPU ごとにコンパイラを用意すれば、同じテキストを別の CPU で使える。\n\n口頭：コンパイラも、テキストという数の並びを入力にして、命令という数の並びを出力する、機械語のプログラムである。"
+  });
+}
+// 16 テキストから回路まで
+{
+  const names = ["プログラミング言語", "アセンブリ言語", "機械語", "回路"], via = ["コンパイラ", "アセンブラ", ""];
+  const ex = ["5 + 3 * 2", `${ASM1}　　${ASM2}`, `${MC1}　　${MC2}`, "3 × 2 = 6　→　5 + 6 = 11"];
+  let g = "", y = 0;
+  for (let i = 0; i < 4; i++) {
+    g += R(0, y, 880, 74, { stroke: "#9aa6b8", sw: 1.5 });
+    g += T(16, y + 29, names[i], { bold: true }) + T(16, y + 60, ex[i], { mono: i < 3 });
+    if (i < 3) { g += L([[40, y + 78], [40, y + 110]], { sw: 2.5, arrow: true }); if (via[i]) g += T(60, y + 101, via[i], { sub: true, fill: S.muted }); }
+    y += 114;
+  }
+  slides.push({
+    title: "テキストから回路まで",
+    body: lead("テキストは層を 1 つずつ下りて、回路の入力になる") + fig([svg(-1, -1, 882, 418, g)], 882, 418),
+    notes: "5 + 3 * 2 は、\n- コンパイラによって MUL 3, 2 と ADD 5, R の 2 行になり、\n- アセンブラによって 1 0 0011 0010 と 0 1 0101 0000 になる。\n\nこの 0 と 1 の並びが**回路の入力の電圧**になり、3 × 2 = 6 がレジスタに保たれ、5 + 6 = 11 と計算が進む。"
+  });
+}
+slides.push(overview("まとめ"));
+// 補足：命令の種類（説明の流れからは外し、まとめの後に置く）
+slides.push({
+  title: "補足：命令の種類",
+  body: lead("計算をする命令のほかにも、次のような命令がある") +
+    `<table class="t" style="margin-top:10px"><tr><th>命令</th><th>すること</th></tr>
+     <tr><td>計算する</td><td>2 つの数を回路に通し、結果を出す</td></tr>
+     <tr><td>取り出す</td><td>メモリに保ってある数を取り出す</td></tr>
+     <tr><td>保つ</td><td>結果をメモリに保つ</td></tr>
+     <tr><td>次を変える</td><td>結果によって、次に行う命令を変える</td></tr></table>`,
+  notes: "実際の機械には、計算をする命令のほかに、次の命令がある。\n- 保ってある数を取り出す命令\n- 結果を保つ命令\n- 結果によって、次に行う命令を変える命令\n\n最後の命令があるので、同じ命令の並びを**繰り返したり**、条件によって**別の命令の並びへ進んだり**できる。アセンブラの手順 1 で、比べた結果によって次の命令を変えるのも、この命令である。\n\n※ 説明のために決めたこの機械には足し算と掛け算の回路しかないが、実際の CPU には、引き算や数を比べる計算もある。アセンブラの手順 1（数を比べる）と手順 2（48 を引く）では、これらを使う。"
+});
+
+
+/* ---------- 組み立てと操作 ---------- */
+const deck = document.getElementById("deck");
+const total = slides.length;
+slides.forEach((s, i) => {
+  const el = document.createElement("section");
+  el.className = "slide" + (s.cover ? " cover" : "");
+  if (s.cover) el.innerHTML = `<div class="coverbox"><h1>${esc(s.title)}</h1><div class="sub">${esc(s.sub)}</div></div>`;
+  else el.innerHTML = `<div class="band"><h2>${esc(s.title)}</h2><div class="num">${i + 1}</div></div><div class="body">${s.body}</div>`;
+  el.insertAdjacentHTML("beforeend", `<div class="copy">© Rio Tomioka 2026</div>`);
+  deck.appendChild(el);
+  s.el = el;
+  s.steps = Math.max(1, el.querySelectorAll(".fig > .frame[data-show]").length);
+});
+/* メモの書き方: 空行で段落、行頭 "- " で箇条書き、**語** で強調、「口頭：」で始まる段落は口頭で触れること */
+function noteHTML(src) {
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  return src.split(/\n\n+/).map(par => {
+    if (par.startsWith("※")) return `<p class="fn">${inline(par)}</p>`;
+    if (par.startsWith("口頭：")) return `<p class="oral"><span class="lab">口頭で触れること</span>${inline(par.slice(3))}</p>`;
+    const lines = par.split("\n");
+    const items = lines.filter(l => l.startsWith("- ")), head = lines.filter(l => !l.startsWith("- "));
+    return (head.length ? `<p>${head.map(inline).join("<br>")}</p>` : "") + (items.length ? `<ul>${items.map(l => `<li>${inline(l.slice(2))}</li>`).join("")}</ul>` : "");
+  }).join("");
+}
+let cur = 0, st = 0;
+function render() {
+  slides.forEach((s, i) => s.el.classList.toggle("current", i === cur));
+  const s = slides[cur];
+  s.el.querySelectorAll("[data-show]").forEach(e => e.classList.toggle("on", +e.dataset.show === st));
+  const nb = document.querySelector("#notes .ntext");
+  document.querySelector("#notes .pos").textContent = `${cur + 1} / ${total}`;
+  document.querySelector("#notes .step").textContent = s.steps > 1 ? `コマ ${st + 1} / ${s.steps}` : "";
+  nb.innerHTML = s.notes ? noteHTML(s.notes) : "<p>この枚の説明はありません。</p>";
+  nb.classList.toggle("empty", !s.notes);
+  history.replaceState(null, "", `#${cur + 1}.${st + 1}`);
+}
+function go(d) {
+  const s = slides[cur];
+  if (d > 0) { if (st < s.steps - 1) st++; else if (cur < total - 1) { cur++; st = 0; } }
+  else { if (st > 0) st--; else if (cur > 0) { cur--; st = slides[cur].steps - 1; } }
+  render();
+}
+/* メモの表示は見る人ごとの設定として覚えておく（読めないときは表示で始める） */
+function setSolo(on) {
+  document.body.classList.toggle("solo", on);
+  try { localStorage.setItem("ttm-solo", on ? "1" : "0"); } catch (e) {}
+  fit();
+}
+const toggleNotes = () => setSolo(!document.body.classList.contains("solo"));
+document.addEventListener("keydown", e => {
+  if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); go(1); }
+  else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); go(-1); }
+  else if (e.key === "Home") { cur = 0; st = 0; render(); }
+  else if (e.key === "End") { cur = total - 1; st = slides[cur].steps - 1; render(); }
+  else if (e.key === "n" || e.key === "N") toggleNotes();
+  else if (e.key === "f" || e.key === "F") { if (!document.fullscreenElement) document.documentElement.requestFullscreen(); else document.exitFullscreen(); }
+});
+function fit() {
+  const stage = document.getElementById("stage"), notes = document.getElementById("notes");
+  const k = Math.min(stage.clientWidth / 960, stage.clientHeight / 720);
+  deck.style.transform = `scale(${k})`;
+  // 横に並べるときは、メモの高さをスライドの高さにそろえる
+  const row = getComputedStyle(document.getElementById("app")).flexDirection === "row";
+  notes.style.height = row ? `${Math.round(720 * k)}px` : "";
+  notes.style.alignSelf = row ? "center" : "";
+}
+window.addEventListener("resize", fit);
+if (window.ResizeObserver) new ResizeObserver(fit).observe(document.getElementById("stage"));
+window.addEventListener("beforeprint", () => slides.forEach(s => s.el.querySelectorAll("[data-show]").forEach(e => e.classList.toggle("on", +e.dataset.show === s.steps - 1))));
+window.addEventListener("afterprint", render);
+const h = location.hash.match(/^#(\d+)(?:\.(\d+))?/);
+if (h) { cur = Math.min(total, Math.max(1, +h[1])) - 1; st = Math.min(slides[cur].steps, Math.max(1, +(h[2] || 1))) - 1; }
+let solo = false;
+try { solo = localStorage.getItem("ttm-solo") === "1"; } catch (e) {}
+document.body.classList.toggle("solo", solo);
+fit(); render();
+</script>
+</body>
+</html>
