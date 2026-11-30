@@ -16,7 +16,18 @@ html, body { margin: 0; height: 100%; background: #dfe6ef; font-family: var(--fo
 body.solo { background: #111; }
 #app { position: fixed; inset: 0; display: flex; gap: 20px; padding: 20px; box-sizing: border-box; }
 body.solo #app { padding: 0; gap: 0; }
-#stage { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+#stage { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: manipulation; }
+/* タッチの画面だけに出す操作の欄（キーボードの無い端末のため） */
+#nav { display: none; flex: none; align-items: center; justify-content: center; gap: 8px; touch-action: manipulation; }
+#nav button { min-width: 64px; height: 40px; padding: 0 14px; border: 1px solid var(--band); background: #fff; color: var(--band); font: 700 15px var(--font); }
+#nav .pos { min-width: 92px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--band); }
+body.solo #nav button { background: #222; color: #ddd; border-color: #555; }
+body.solo #nav .pos { color: #ccc; }
+body.solo #main { gap: 0; }
+@media (hover: none) and (pointer: coarse) { #nav { display: flex; } }
+@media (max-width: 700px), (max-height: 500px) { #app { padding: 8px; gap: 8px; } }
+@media (max-height: 500px) and (min-aspect-ratio: 5/4) { #notes { width: clamp(220px, 34vw, 300px); } }
 #deck { position: relative; width: 960px; height: 720px; transform-origin: center center; flex: none; box-shadow: 0 2px 14px rgba(0, 32, 96, .18); }
 body.solo #deck { box-shadow: none; }
 #notes { flex: none; width: clamp(300px, 27vw, 440px); display: flex; flex-direction: column; background: var(--bg); box-shadow: 0 2px 14px rgba(0, 32, 96, .18); min-height: 0; }
@@ -36,8 +47,11 @@ body.solo #notes { display: none; }
 .ex { border: 1.5px solid var(--band); background: #fff; padding: 10px 16px 12px; font-size: 21px; line-height: 1.6; }
 .ex .lab { display: inline-block; margin: 0 0 6px; padding: 1px 10px; background: var(--band); color: #fff; font-size: 15px; font-weight: 700; }
 @media (max-aspect-ratio: 5/4) {
+  /* 縦長の画面: スライドの高さを幅に合わせ、残りをメモにする */
   #app { flex-direction: column; }
-  #notes { width: auto; height: 30vh; }
+  #main { flex: none; }
+  #stage { flex: none; aspect-ratio: 4 / 3; max-height: 70vh; }
+  #notes { width: auto; flex: 1; min-height: 20vh; }
 }
 .slide { position: absolute; inset: 0; background: var(--bg); display: none; flex-direction: column; overflow: hidden; word-break: auto-phrase; line-break: strict; }
 .slide.current { display: flex; }
@@ -81,7 +95,10 @@ table.t td.c, table.t th.c { text-align: center; }
 </head>
 <body>
 <div id="app">
-  <div id="stage"><div id="deck"></div></div>
+  <div id="main">
+    <div id="stage"><div id="deck"></div></div>
+    <div id="nav"><button type="button" data-act="prev">‹ 戻る</button><span class="pos"></span><button type="button" data-act="notes">メモ</button><button type="button" data-act="next">次へ ›</button></div>
+  </div>
   <aside id="notes" title="→ / Space: 次へ　← : 戻る　N: メモを閉じる・開く　F: 全画面">
     <div class="nhead"><span class="pos"></span><span class="step"></span></div>
     <div class="ntext"></div>
@@ -599,6 +616,7 @@ function render() {
   s.el.querySelectorAll("[data-show]").forEach(e => e.classList.toggle("on", +e.dataset.show === st));
   const nb = document.querySelector("#notes .ntext");
   document.querySelector("#notes .pos").textContent = `${cur + 1} / ${total}`;
+  document.querySelector("#nav .pos").textContent = `${cur + 1} / ${total}` + (s.steps > 1 ? `・${st + 1}/${s.steps}` : "");
   document.querySelector("#notes .step").textContent = s.steps > 1 ? `コマ ${st + 1} / ${s.steps}` : "";
   nb.innerHTML = s.notes ? noteHTML(s.notes) : "<p>この枚の説明はありません。</p>";
   nb.classList.toggle("empty", !s.notes);
@@ -625,6 +643,24 @@ document.addEventListener("keydown", e => {
   else if (e.key === "n" || e.key === "N") toggleNotes();
   else if (e.key === "f" || e.key === "F") { if (!document.fullscreenElement) document.documentElement.requestFullscreen(); else document.exitFullscreen(); }
 });
+/* タッチ: 操作の欄のボタン、スライドの左 3 分の 1 をタップで戻る・残りで次へ、左右のスワイプ */
+document.getElementById("nav").addEventListener("click", e => {
+  const a = e.target.closest("button")?.dataset.act;
+  if (a === "prev") go(-1); else if (a === "next") go(1); else if (a === "notes") toggleNotes();
+});
+let p0 = null;
+const stageEl = document.getElementById("stage");
+stageEl.addEventListener("pointerdown", e => { p0 = e.pointerType === "mouse" ? null : { x: e.clientX, y: e.clientY }; });
+stageEl.addEventListener("pointerup", e => {
+  if (!p0) return;
+  const dx = e.clientX - p0.x, dy = e.clientY - p0.y; p0 = null;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) go(dx < 0 ? 1 : -1);
+  else if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+    const r = stageEl.getBoundingClientRect();
+    go(e.clientX - r.left < r.width / 3 ? -1 : 1);
+  }
+});
+stageEl.addEventListener("pointercancel", () => { p0 = null; });
 function fit() {
   const stage = document.getElementById("stage"), notes = document.getElementById("notes");
   const k = Math.min(stage.clientWidth / 960, stage.clientHeight / 720);
