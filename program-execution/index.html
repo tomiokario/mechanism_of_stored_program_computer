@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>計算機はどのようにプログラム言語を実行しているか</title>
+<style>
+/* 文字の大きさの段: 題 28、1 行目 24、箇条書き 21、表 20、図の中の名前 19、図の中の補足 16（px、960×720 の紙の上で） */
+:root {
+  --band: #002060; --bg: #F7FCFE; --fg: #2F2624; --accent: #0070C0; --muted: #6b7280;
+  --font: "Yu Gothic UI", "Yu Gothic", "YuGothic", "Noto Sans JP", sans-serif;
+  --mono: Consolas, "BIZ UDGothic", "Courier New", monospace;
+}
+html, body { margin: 0; height: 100%; background: #dfe6ef; font-family: var(--font); color: var(--fg); }
+body.solo { background: #111; }
+#app { position: fixed; inset: 0; display: flex; gap: 20px; padding: 20px; box-sizing: border-box; }
+body.solo #app { padding: 0; gap: 0; }
+#main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+#stage { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: manipulation; }
+/* タッチの画面だけに出す操作の欄（キーボードの無い端末のため） */
+#nav { display: none; flex: none; align-items: center; justify-content: center; gap: 8px; touch-action: manipulation; }
+#nav button { min-width: 64px; height: 40px; padding: 0 14px; border: 1px solid var(--band); background: #fff; color: var(--band); font: 700 15px var(--font); }
+#nav .pos { min-width: 92px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--band); }
+body.solo #nav button { background: #222; color: #ddd; border-color: #555; }
+body.solo #nav .pos { color: #ccc; }
+body.solo #main { gap: 0; }
+@media (hover: none) and (pointer: coarse) { #nav { display: flex; } }
+@media (max-width: 700px), (max-height: 500px) { #app { padding: 8px; gap: 8px; } }
+@media (max-height: 500px) and (min-aspect-ratio: 5/4) { #notes { width: clamp(220px, 34vw, 300px); } }
+#deck { position: relative; width: 960px; height: 720px; transform-origin: center center; flex: none; box-shadow: 0 2px 14px rgba(0, 32, 96, .18); }
+body.solo #deck { box-shadow: none; }
+#notes { flex: none; width: clamp(300px, 27vw, 440px); display: flex; flex-direction: column; background: var(--bg); box-shadow: 0 2px 14px rgba(0, 32, 96, .18); min-height: 0; }
+body.solo #notes { display: none; }
+#notes .nhead { flex: none; height: 40px; box-sizing: border-box; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; background: var(--band); color: #fff; font-size: 14px; font-variant-numeric: tabular-nums; }
+#notes .nhead .step { opacity: .8; }
+#notes .ntext { flex: 1; min-height: 0; overflow: auto; padding: 18px 22px 22px; font-size: 16px; line-height: 1.85; word-break: auto-phrase; line-break: strict; }
+#notes .ntext p { margin: 0 0 .85em; }
+#notes .ntext ul { margin: -.4em 0 .85em; padding-left: 1.2em; }
+#notes .ntext li { margin: .15em 0; }
+#notes .ntext strong { color: var(--band); font-weight: 700; }
+#notes .ntext .oral { margin-top: 1.1em; padding: 8px 12px; background: #eef3f9; font-size: 14.5px; line-height: 1.75; color: #3d4250; }
+#notes .ntext .oral .lab { display: block; font-size: 12.5px; font-weight: 700; color: var(--band); }
+#notes .ntext .fn { font-size: 14px; line-height: 1.7; color: var(--muted); }
+#notes .ntext.empty { color: var(--muted); }
+@media (max-aspect-ratio: 5/4) {
+  /* 縦長の画面: スライドの高さを幅に合わせ、残りをメモにする */
+  #app { flex-direction: column; }
+  #main { flex: none; }
+  #stage { flex: none; aspect-ratio: 4 / 3; max-height: 70vh; }
+  #notes { width: auto; flex: 1; min-height: 20vh; }
+}
+.slide { position: absolute; inset: 0; background: var(--bg); display: none; flex-direction: column; overflow: hidden; word-break: auto-phrase; line-break: strict; }
+.slide.current { display: flex; }
+.copy { position: absolute; right: 14px; bottom: 5px; font-size: 11px; color: #b7c0cc; letter-spacing: .02em; pointer-events: none; }
+.band { flex: none; height: 68px; box-sizing: border-box; padding: 0 28px; display: flex; align-items: center; gap: 20px; background: var(--band); color: #fff; }
+.band h2 { flex: 1; margin: 0; font-size: 28px; font-weight: 700; }
+.band .num { flex: none; font-size: 28px; font-weight: 700; opacity: .85; }
+.body { flex: 1; min-height: 0; box-sizing: border-box; padding: 16px 30px 14px; display: flex; flex-direction: column; gap: 8px; }
+.lead { font-size: 24px; font-weight: 700; color: var(--band); line-height: 1.45; }
+ul.b { margin: 0; padding-left: 1.2em; font-size: 21px; line-height: 1.55; }
+ul.b ul { padding-left: 1.2em; }
+.fig { position: relative; flex: none; margin-top: 6px; }
+.fig > .frame { position: absolute; left: 0; top: 0; }
+.fig svg { display: block; }
+.em { color: var(--accent); font-weight: 700; }
+.mono { font-family: var(--mono); }
+[data-show] { visibility: hidden; }
+[data-show].on { visibility: visible; }
+.slide.cover .coverbox { margin: auto 70px; text-align: center; }
+.slide.cover h1 { margin: 0; padding-bottom: 14px; border-bottom: 2px solid var(--band); color: var(--band); font-size: 36px; line-height: 1.4; }
+.slide.cover .sub { margin-top: 20px; font-size: 24px; color: var(--muted); }
+.toc { margin: 36px 50px; padding: 0; list-style: none; font-size: 28px; line-height: 2.2; }
+.toc li { color: #b3bccb; }
+.toc li.cur { color: var(--band); font-weight: 700; }
+.toc li .no { display: inline-block; width: 1.6em; }
+table.t { border-collapse: collapse; font-size: 20px; }
+table.t th, table.t td { border: 1px solid #9aa6b8; padding: 6px 14px; text-align: left; }
+table.t th { background: #e3ebf5; color: var(--band); font-weight: 700; }
+@media print {
+  @page { size: 254mm 190.5mm; margin: 0; }
+  html, body { background: #fff; height: auto; }
+  #app { position: static; display: block; padding: 0; }
+  #stage { display: block; }
+  #deck { transform: none !important; width: auto; height: auto; box-shadow: none; }
+  .slide { position: relative; display: flex !important; width: 960px; height: 720px; page-break-after: always; break-after: page; }
+  #notes { display: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="main">
+    <div id="stage"><div id="deck"></div></div>
+    <div id="nav"><button type="button" data-act="prev">‹ 戻る</button><span class="pos"></span><button type="button" data-act="notes">メモ</button><button type="button" data-act="next">次へ ›</button></div>
+  </div>
+  <aside id="notes" title="→ / Space: 次へ　← : 戻る　N: メモを閉じる・開く　F: 全画面">
+    <div class="nhead"><span class="pos"></span><span class="step"></span></div>
+    <div class="ntext"></div>
+  </aside>
+</div>
+<script>
+"use strict";
+/* 色: 強調（今のコマで見るところ）は青。条件の部分は緑、中身の部分は橙で、木、命令の並び、手順の文字で同じ部分に同じ色を使う */
+const S = { band: "#002060", fg: "#2F2624", accent: "#0070C0", muted: "#6b7280", faint: "#b7c0cc", soft: "#e3ebf5", hl: "#e6f0fa", line: "#9aa6b8", cond: "#3A8F3A", body: "#D9822B" };
+const FS = { lab: 19, sub: 16 };
+const MONO = "Consolas, 'BIZ UDGothic', monospace";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function T(x, y, s, o = {}) {
+  const a = [`x="${x}"`, `y="${y}"`, `font-size="${o.fs || (o.sub ? FS.sub : FS.lab)}"`, `fill="${o.fill || S.fg}"`, `text-anchor="${o.anchor || "start"}"`];
+  if (o.mono) a.push(`font-family="${MONO}"`, `style="white-space:pre"`);
+  if (o.bold) a.push(`font-weight="700"`);
+  return `<text ${a.join(" ")}>${esc(s)}</text>`;
+}
+/* 色の違う部分を 1 行に並べる。segs: [[文字, 色], ...] */
+function segText(x, y, segs, o = {}) {
+  const fam = o.mono ? ` font-family="${MONO}" style="white-space:pre"` : "";
+  return `<text x="${x}" y="${y}" font-size="${o.fs || FS.lab}"${fam}${o.bold ? ' font-weight="700"' : ""}>` +
+    segs.map(([s, c]) => `<tspan fill="${c || o.fill || S.fg}">${esc(s)}</tspan>`).join("") + `</text>`;
+}
+const R = (x, y, w, h, o = {}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${o.fill || "#fff"}" stroke="${o.stroke || S.fg}" stroke-width="${o.sw || 1.5}"/>`;
+const L = (pts, o = {}) => `<polyline points="${pts.map(p => p.join(",")).join(" ")}" fill="none" stroke="${o.stroke || S.fg}" stroke-width="${o.sw || 2}"${o.arrow ? ` marker-end="url(#ar-${o.ac || "k"})"` : ""}/>`;
+const mk = (id, c) => `<marker id="ar-${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`;
+const DEFS = `<defs>${mk("k", S.fg)}${mk("b", S.accent)}${mk("g", S.faint)}</defs>`;
+/* 図は縮めずに描く（viewBox の 1 単位 = 紙の 1px）。矢印の印の id は図ごとに変える（隠れた枚の印を参照すると描かれないため） */
+let svgNo = 0;
+const svg = (w, h, inner) => { const n = ++svgNo; return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg" font-family="'Yu Gothic UI','Yu Gothic','Noto Sans JP',sans-serif">${(DEFS + inner).replace(/ar-([kbg])/g, `ar${n}-$1`)}</svg>`; };
+const fig = (frames, w, h) => `<div class="fig" style="width:${w}px;height:${h}px">${frames.map((f, i) => `<div class="frame"${frames.length > 1 ? ` data-show="${i}"` : ""}>${svg(w, h, f)}</div>`).join("")}</div>`;
+/* 図は、紙の上の同じ位置に固定する（6 枚目と 8 枚目の木、11〜14 枚目の左の木と右の命令の並び） */
+const FTOP = 170;
+const figAt = (frames, h, top = FTOP) => fig(frames, 900, h).replace('class="fig" style="', `class="fig" style="position:absolute;left:30px;top:${top}px;`);
+const ul = items => `<ul class="b">${items.map(it => Array.isArray(it) ? `<ul>${it.map(x => `<li>${x}</li>`).join("")}</ul>` : `<li>${it}</li>`).join("")}</ul>`;
+const lead = s => `<div class="lead">${s}</div>`;
+
+/* ---------- 木と表を描く道具 ---------- */
+const col = (st, c) => st === "on" ? (c || S.accent) : st === "off" ? S.faint : (c || S.fg);
+const tw = (s, fs = 19) => [...String(s)].reduce((w, c) => w + (c.charCodeAt(0) < 128 ? fs * 0.56 : fs), 0);
+const NH = 34;
+function node(x, y, label, st = "", o = {}) {
+  const w = Math.round(tw(label, o.fs || 19) + 22), c = col(st, o.c);
+  return R(x - w / 2, y - NH / 2, w, NH, { stroke: c, sw: st === "on" ? 2.5 : 1.5 }) + T(x, y + 7, label, { anchor: "middle", fill: c, bold: st === "on", mono: o.mono, fs: o.fs });
+}
+/* N: {id: [x, y, 名前, {mono, c}]}、E: [[親, 子, 枝の名前]]、st: {id: "on" | "off"}。c は部分の役割の色（条件、中身） */
+function tree(N, E, st = {}) {
+  let g = "";
+  for (const [a, b, lab, at] of E) {
+    const [x1, y1] = N[a], [x2, y2, , ob] = N[b], rc = (ob || {}).c;
+    const s = (st[a] === "off" || st[b] === "off") ? "off" : (st[a] === "on" && st[b] === "on") ? "on" : "";
+    g += L([[x1, y1 + NH / 2], [x2, y2 - NH / 2]], { stroke: col(s, rc), sw: s === "on" ? 2.5 : 1.5 });
+    /* 枝の名前は枝の中ほどの横に置く。at: [x, y] で位置を指定できる */
+    const [lx, ly] = at || [(x1 + x2) / 2 + (x2 < x1 ? -18 : 18), (y1 + y2) / 2 + 5];
+    if (lab) g += T(lx, ly, lab, { sub: true, fill: s ? col(s, rc) : (rc || S.muted), anchor: x2 < x1 ? "end" : "start" });
+  }
+  for (const id in N) { const [x, y, label, o] = N[id]; g += node(x, y, label, st[id] || "", o || {}); }
+  return g;
+}
+const M = { mono: true };
+const CO = (o = {}) => Object.assign({}, o, { c: S.cond });   // 条件の部分
+const BO = (o = {}) => Object.assign({}, o, { c: S.body });   // 中身の部分
+const offAll = (N, v = "off") => Object.fromEntries(Object.keys(N).map(k => [k, v]));
+/* 表: rows[0] が見出し。行は配列か {c: [...], st} */
+function tbl(x, y, ws, rows, o = {}) {
+  const H = 38; let g = "", yy = y;
+  rows.forEach((r, k) => {
+    const cells = Array.isArray(r) ? r : r.c, st = r.st || "";
+    let xx = x;
+    cells.forEach((v, j) => {
+      const head = k === 0;
+      g += R(xx, yy, ws[j], H, { fill: head ? S.soft : st === "on" ? S.hl : "#fff", stroke: S.line, sw: 1 });
+      const c = head ? S.band : col(st);
+      g += T(xx + 12, yy + H / 2 + 7, v, { fill: c, bold: head || st === "on", mono: !head && (o.mono || []).includes(j) });
+      xx += ws[j];
+    });
+    yy += H;
+  });
+  return g;
+}
+const tabTitle = (x, y, s) => T(x, y, s, { sub: true, bold: true, fill: S.band });
+const arrow = (pts, lab, lx, ly, o = {}) => L(pts, { stroke: S.accent, sw: 2.5, arrow: true, ac: "b" }) + (lab ? T(lx, ly, lab, { sub: true, bold: true, fill: S.accent, anchor: o.anchor || "middle" }) : "");
+/* 飛ぶ命令の矢印。st: "on"（そのコマで見る）、"off"（使わない）、""（黒） */
+const jump = (pts, st = "") => L(pts, { stroke: st === "on" ? S.accent : st === "off" ? S.faint : S.fg, sw: st === "on" ? 2.5 : 1.5, arrow: true, ac: st === "on" ? "b" : st === "off" ? "g" : "k" });
+const codeRows = (x, y, rows, o = {}) => rows.map((r, i) => segText(x, y + i * (o.step || 24), typeof r === "string" ? [[r]] : r, { mono: true, fs: 16, fill: o.fill })).join("");
+const exTab = (x, y) => R(x, y, 44, 26, { fill: S.band, stroke: S.band, sw: 1 }) + T(x + 22, y + 19, "例", { sub: true, bold: true, fill: "#fff", anchor: "middle" });
+/* 番号付きの手順。全部を初めから出し、そのコマの手順だけを強調の色にする（コマを進めても前の手順が消えないように）。項目は文字か [[文字, 色], ...] */
+const steps = (x, y, items, cur) => items.map((it, k) => {
+  const on = k === cur, segs = typeof it === "string" ? [[it]] : it;
+  return segText(x, y + k * 28, [[`${k + 1}. `], ...segs].map(([s, c]) => [s, c || (on ? S.accent : S.fg)]), { bold: on });
+}).join("");
+/* 部分を囲む破線の枠と、その名前（枠の上の外側に置く） */
+const area = (x, y, w, h, lab, right, c = S.line) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${c}" stroke-width="1.5" stroke-dasharray="6 4"/>` +
+  (lab ? T(right ? x + w : x, y - 7, lab, { sub: true, bold: true, fill: c === S.line ? S.band : c, anchor: right ? "end" : "start" }) : "");
+/* 命令の並び（擬似言語）。base: [{t, c}]、code: 行ごとの状態を 1 文字で（h 出さない、o 強調、n 通常、f 灰色）、anns: 行ごとの実行した結果 */
+const STC = { h: "hide", o: "on", n: "", f: "off" };
+function ins(x, y, base, code, anns = {}, o = {}) {
+  const step = o.step || 30; let g = "";
+  base.forEach((l, k) => {
+    const st = STC[code[k]];
+    if (st === "hide") return;
+    const yy = y + k * step, c = st === "off" ? S.faint : st === "on" ? (l.c || S.accent) : (l.c || S.fg);
+    g += T(x, yy, l.t, { mono: true, fill: c, bold: st === "on" });
+    if (anns[k]) g += T(o.ax || x + 200, yy, anns[k], { sub: true, bold: true, fill: S.accent });
+  });
+  return g;
+}
+const INX = 530;   // 11〜14 枚目の命令の並びの左端
+
+/* ---------- 問い、答え、例 ---------- */
+const QUESTION = "計算機はどのようにプログラム言語を実行しているか";
+const ANSWER = [
+  "プログラム言語は、命令が一意に定まるような文法を持っている",
+  "その文法に沿って書かれたテキストを、命令順序が明確な構造（<span class=\"em\">木</span>）を介して命令に変換する計算手順がある",
+  "それらは機械語プログラム（<span class=\"em\">コンパイラ</span>/<span class=\"em\">インタプリタ</span>）として実装可能である",
+  "コンピュータは、プログラム言語で書かれた文字列に従う計算を、自律的に実行できる"
+];
+const ANSWER_TEXT = "プログラム言語は、命令が一意に定まるような文法を持っている。その文法に沿って書かれたテキストを命令順序が明確な構造（木）を介して命令に変換する計算手順がある。それらは機械語プログラム（コンパイラ/インタプリタ）として実装可能であり、コンピュータはプログラム言語で書かれた文字列に従う計算を自律的に実行できる。";
+const PARTS = ["テキストから木へ", "木から命令へ", "データ構造の命令", "展開は計算できる"];
+const CODE = [
+  "def discount(x)",
+  "  return x - 30",
+  "end",
+  "",
+  "prices = { \"りんご\" => 120, \"みかん\" => 80 }",
+  "items = [\"りんご\", \"みかん\", \"りんご\"]",
+  "s = 0",
+  "i = 0",
+  "while i < 3",
+  "  s = s + prices[items[i]]",
+  "  i = i + 1",
+  "end",
+  "if s > 300",
+  "  s = discount(s)",
+  "end",
+  "p(s)"
+];
+
+/* 概要とまとめ、コンパイラの枚の図: テキスト → 木 → 命令の並び → 結果。構文解析と展開をコンパイラの枠で囲む */
+function flowFig(big) {
+  const h = big ? 300 : 210, cy = big ? 170 : 120, bh = big ? 150 : 120;
+  let g = "";
+  const xw = 120;
+  g += R(0, cy - bh / 2, xw, bh) + T(xw / 2, cy - bh / 2 + 28, "テキスト", { bold: true, anchor: "middle" });
+  g += T(xw / 2, cy + 14, "120 + 80 * 2", { mono: true, fs: 14, anchor: "middle", fill: S.muted });
+  const fx = 200, fw = 450, ft = cy - bh / 2 - (big ? 44 : 36), fh = bh + (big ? 66 : 54);
+  g += R(fx, ft, fw, fh, { fill: S.soft, stroke: S.line, sw: 1.5 }) + T(fx + 14, ft + 24, "コンパイラ（機械語のプログラム）", { sub: true, bold: true, fill: S.band });
+  const ty = cy - bh / 2 + (big ? 20 : 14), ih = bh - (big ? 30 : 22);
+  const tx = 220, tww = 150;
+  g += R(tx, ty, tww, ih) + T(tx + 12, ty + 22, "木", { bold: true });
+  const mx = tx + tww / 2, m0 = ty + (big ? 36 : 28), dy = big ? 30 : 22, r = big ? 11 : 9;
+  const pts = [[mx, m0], [mx - 35, m0 + dy], [mx + 35, m0 + dy], [mx + 12, m0 + 2 * dy], [mx + 58, m0 + 2 * dy]];
+  g += L([pts[0], pts[1]], { sw: 1.5 }) + L([pts[0], pts[2]], { sw: 1.5 }) + L([pts[2], pts[3]], { sw: 1.5 }) + L([pts[2], pts[4]], { sw: 1.5 });
+  pts.forEach(([x, y]) => { g += `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="${S.fg}" stroke-width="1.5"/>`; });
+  const ix = 430, iw = 200;
+  g += R(ix, ty, iw, ih) + T(ix + 12, ty + 24, "命令の並び", { bold: true });
+  g += T(ix + 12, ty + (big ? 64 : 54), "t1 ← 80 × 2", { mono: true, fs: 14 }) + T(ix + 12, ty + (big ? 88 : 76), "t2 ← 120 + t1", { mono: true, fs: 14 });
+  g += R(720, cy - bh / 2, 180, bh) + T(810, cy - bh / 2 + 28, "結果", { bold: true, anchor: "middle" }) + T(810, cy + 20, "280", { mono: true, fs: 26, bold: true, anchor: "middle" });
+  const ay = ty + ih / 2;
+  g += L([[xw, ay], [218, ay]], { sw: 2.5, arrow: true }) + L([[370, ay], [428, ay]], { sw: 2.5, arrow: true }) + L([[650, ay], [718, ay]], { sw: 2.5, arrow: true });
+  g += T(160, ay - 10, "構文解析", { sub: true, bold: true, anchor: "middle", fill: S.band }) + T(399, ay - 10, "展開", { sub: true, bold: true, anchor: "middle", fill: S.band }) +
+    T(684, ay - 10, "実行", { sub: true, bold: true, anchor: "middle", fill: S.band });
+  return { g, h };
+}
+
+const overview = title => {
+  const f = flowFig(false);
+  return {
+    title,
+    body: lead(QUESTION) + ul(ANSWER) + `<div style="flex:1"></div>` + fig([f.g], 900, f.h) + `<div style="flex:1"></div>`,
+    notes: `**問い**：${QUESTION}\n\n**答え**：${ANSWER_TEXT}\n\n下の図は、この答えの流れである。テキストは、コンパイラ（機械語のプログラム）の中で木に直され、命令の並びに展開される。計算機がその命令の並びを実行して、結果が出る。\n\nこの答えを、4 つの部分に分けて確かめる。例として、買う品物の合計の値段の計算を使う。`
+  };
+};
+const toc = k => ({
+  title: "目次",
+  body: `<ol class="toc">${PARTS.map((p, i) => `<li class="${i === k ? "cur" : ""}"><span class="no">${i + 1}.</span>${p}</li>`).join("")}</ol>`,
+  notes: `ここから「${PARTS[k]}」の部分に入る。` + [
+    "\n\nまず、テキストを実行するまでに何が要るのか、テキストのままでは何が足りないのか、それをどう補うのかを見る。",
+    "\n\n木から命令の並びを作る手順「展開する」と、順に実行、変数、関数、分岐、繰り返しの規則を見る。",
+    "\n\n値をまとめて扱う配列とハッシュの規則を、作る側と取り出す側に分けて見る。",
+    "\n\n最後に、ここまでの手順が、どんなプログラムに対しても必ず終わる計算であること、それを機械語のプログラムにしたものを見る。"][k]
+});
+
+const slides = [];
+slides.push({ cover: true, title: QUESTION, sub: "テキスト、木、命令への展開", notes: "" });
+slides.push(overview("概要"));
+slides.push(toc(0));
+
+/* ---------- 計算した値を部分の横に書く道具 ---------- */
+const half = n => (tw(n[2], (n[3] || {}).fs || 19) + 22) / 2;
+const valR = (n, s, cur = true) => T(n[0] + half(n) + 8, n[1] + 7, s, { bold: true, fill: cur ? S.accent : S.muted });
+const valB = (n, s, cur = true) => T(n[0], n[1] + NH / 2 + 22, s, { bold: true, fill: cur ? S.accent : S.muted, anchor: "middle" });
+
+/* ---------- 4 テキストを実行するもの ---------- */
+{
+  let g = "";
+  g += R(0, 110, 150, 110) + T(75, 140, "テキスト", { bold: true, anchor: "middle" }) + T(75, 180, "120 + 80 * 2", { mono: true, fs: 16, anchor: "middle", fill: S.muted });
+  g += L([[150, 165], [206, 165]], { sw: 2.5, arrow: true }) + T(178, 155, "読む", { sub: true, bold: true, anchor: "middle", fill: S.band });
+  g += R(210, 80, 200, 170, { fill: S.soft, stroke: S.line, sw: 1.5 }) + T(310, 150, "変換する", { bold: true, anchor: "middle", fill: S.band }) +
+    T(310, 178, "プログラム", { bold: true, anchor: "middle", fill: S.band }) + T(310, 206, "（機械語）", { sub: true, anchor: "middle", fill: S.band });
+  g += L([[410, 165], [466, 165]], { sw: 2.5, arrow: true }) + T(438, 155, "書く", { sub: true, bold: true, anchor: "middle", fill: S.band });
+  g += R(470, 95, 170, 140) + T(555, 125, "命令の並び", { bold: true, anchor: "middle" }) + T(484, 168, "t1 ← 80 × 2", { mono: true, fs: 16 }) + T(484, 196, "t2 ← 120 + t1", { mono: true, fs: 16 });
+  g += L([[640, 165], [686, 165]], { sw: 2.5, arrow: true }) + T(663, 155, "実行", { sub: true, bold: true, anchor: "middle", fill: S.band });
+  g += R(690, 10, 210, 310) + T(795, 40, "計算機が直接できる命令", { sub: true, bold: true, anchor: "middle", fill: S.band });
+  ["足す、引く、掛ける", "比べる", "メモリに書く", "メモリから読む", "次に実行する命令を", "　変える（飛ぶ）"].forEach((s, k) => { g += T(706, 84 + k * 40, s); });
+  slides.push({
+    title: "テキストを実行するもの",
+    body: lead("計算機が直接実行できるのは、機械語の命令の並びだけである") + ul(["テキストは、機械語の命令の並びに変換してから実行する"]) + figAt([g], 340),
+    notes: "計算機が直接できるのは、**機械語**の命令だけである。命令は、数を足す、引く、掛ける、2 つの値を比べる、メモリに書く、メモリから読む、次に実行する命令を変える（飛ぶ）、といった簡単なものに限られる。\n\nプログラム言語で書いたテキストは、機械語の命令ではない。そこで、テキストを読んで、機械語の命令の並びに変換するプログラムを使う。このプログラム自身も、機械語で書かれている。変換してできた命令の並びを、計算機が上から順に実行する。\n\nこの説明では、テキストを命令の並びにどう変換するのかを見ていく。"
+  });
+}
+
+/* ---------- 5 テキストと計算の順序 ---------- */
+{
+  const chars = [..."120 + 80 * 2"];
+  let top = exTab(0, 0);
+  chars.forEach((c, k) => { top += R(k * 44, 26, 44, 44, { fill: "#fff", stroke: S.line, sw: 1 }) + T(k * 44 + 22, 55, c, { mono: true, fs: 20, anchor: "middle" }); });
+  top += T(548, 55, "12 個の文字が並んでいる", { sub: true, fill: S.muted });
+  const left = T(0, 140, "左から順に計算すると", { bold: true }) + T(0, 185, "120 + 80 = 200", { mono: true, fs: 20 }) + T(0, 222, "200 × 2 = 400", { mono: true, fs: 20 });
+  const right = (st) => T(460, 140, "掛け算を先に計算すると（文法の決まり）", { bold: true, fill: st ? S.fg : S.faint }) +
+    T(460, 185, "80 × 2 = 160", { mono: true, fs: 20, fill: st ? S.fg : S.faint }) + T(460, 222, "120 + 160 = 280", { mono: true, fs: 20, bold: !!st, fill: st ? S.accent : S.faint });
+  const f = [top + left, top + left + right(true)];
+  slides.push({
+    title: "テキストと計算の順序",
+    body: lead("テキストには、何と何を計算するかが書かれていない") + ul(["何と何を計算するかは、文法の決まりを当てはめて分かる"]) + figAt(f, 250),
+    notes: "例は、りんご（120 円）を 1 個と、みかん（80 円）を 2 個買ったときの合計 `120 + 80 * 2` である。`*` は掛け算を表す。\n\n変換するプログラムが受け取るのは、12 個の文字の並びである。この並びを左から順に計算すると、120 + 80 = 200、200 × 2 = 400 になる。\n\n正しくは、80 × 2 = 160 を先に計算し、120 + 160 = 280 である。「80 と 2 を掛け、その結果を 120 に足す」ことは、文字の並びのどこにも直接は書かれていない。文法の決まり（掛け算は足し算より先）を当てはめて、初めて分かる。"
+  });
+}
+
+/* ---------- 6 構文解析（6 枚目と 8 枚目で木を同じ位置に置く） ---------- */
+const AT = { pl: [600, 80, "+"], c120: [500, 180, "120", M], mu: [700, 180, "×"], c80: [640, 280, "80", M], c2: [760, 280, "2", M] };
+const AE = [["pl", "c120"], ["pl", "mu"], ["mu", "c80"], ["mu", "c2"]];
+{
+  const box = exTab(0, 14) + R(0, 40, 300, 80) + T(150, 88, "120 + 80 * 2", { mono: true, fs: 22, anchor: "middle" }) +
+    ["りんご 120 円を 1 個", "みかん 80 円を 2 個", "（* は掛け算）"].map((t, k) => T(0, 152 + k * 24, t, { sub: true, fill: S.muted })).join("") +
+    L([[300, 80], [577, 80]], { sw: 2.5, arrow: true }) + T(440, 70, "構文解析", { sub: true, bold: true, anchor: "middle", fill: S.band });
+  slides.push({
+    title: "構文解析",
+    body: lead("文法の決まりを当てはめて、テキストを木に直す") +
+      ul(["それぞれの計算の下に、その計算に使うものが付く", "同じテキストからは、いつも同じ木ができる"]) + figAt([box + tree(AT, AE)], 330, 220),
+    notes: "プログラムは、文法の決まりを当てはめて、テキストを右の**木**に直す。\n- 掛け算は先に計算するので、× の下に、掛けるもの（80 と 2）が付く\n- + の下には、足すもの（120 と、× の結果）が付く\n\nこうして、それぞれの計算の下に、その計算に使うものが付いた形になる。この形にしておけば、命令を作るときに文法を考え直す必要がない。\n\nテキストを木に直すこの手順を**構文解析**という。文法の決まりがあるので、同じテキストからは、いつも同じ木ができる。"
+  });
+}
+
+slides.push(toc(1));
+
+/* ---------- 8 展開する ---------- */
+{
+  const proc = R(0, 0, 450, 124, { fill: S.soft, stroke: S.line, sw: 1.5 }) + T(16, 30, "手順「展開する」", { bold: true, fill: S.band }) +
+    T(16, 62, "1. 部分の種類を見て、その種類の規則で命令を書く", { sub: true }) + T(16, 90, "2. 下に付いているものにも、先に", { sub: true }) + T(36, 112, "同じ「展開する」を使う", { sub: true });
+  const rules = k => tabTitle(0, 162, "規則") + tbl(0, 174, [90, 360], [["種類", "規則"],
+    { c: ["足し算", "下の 2 つを展開し、足す命令を書く"], st: k === "add" ? "on" : "" },
+    { c: ["掛け算", "下の 2 つを展開し、掛ける命令を書く"], st: k === "mul" ? "on" : "" },
+    { c: ["数", "命令は書かない。結果はその数"], st: k === "num" ? "on" : "" }]);
+  const IB = [{ t: "t1 ← 80 × 2" }, { t: "t2 ← 120 + t1" }];
+  const lines = (code, anns) => tabTitle(480, 352, "命令の並び") + ins(480, 386, IB, code, anns, { ax: 660 });
+  const base = (k, st) => proc + rules(k) + tree(AT, AE, st);
+  const f = [
+    base("", {}) + lines("hh"),
+    base("add", { pl: "on" }) + lines("hh"),
+    base("num", { pl: "on", c120: "on" }) + valB(AT.c120, "120") + lines("hh"),
+    base("mul", { pl: "on", mu: "on", c80: "on", c2: "on" }) + valB(AT.c120, "120", false) + valB(AT.c80, "80") + valB(AT.c2, "2") + valR(AT.mu, "t1") + lines("oh"),
+    base("add", { pl: "on", c80: "off", c2: "off" }) + valB(AT.c120, "120", false) + valR(AT.mu, "t1", false) + valR(AT.pl, "t2") + lines("no"),
+    base("", {}) + valR(AT.mu, "t1", false) + valR(AT.pl, "t2", false) + lines("nn", { 0: "t1 = 160", 1: "t2 = 280" }) + T(660, 352, "上から実行した結果", { sub: true, bold: true, fill: S.accent })
+  ];
+  slides.push({
+    title: "展開する",
+    body: lead("木の部分ごとに、決まった命令の並びに展開する") + ul(["命令は 1 行に 1 つ。t1、t2 は途中の結果を書くメモリの場所"]) + figAt(f, 440, 220),
+    notes: "木から命令の並びを作る手順は、「**展開する**」の 1 つだけである。\n- 部分の種類を見て、その種類の規則で命令を書く\n- 規則が、下に付いているものの命令を求めたら、そのものにも同じ「展開する」を使う\n\n規則は、種類ごとに 1 つずつ決めておく。足し算の規則は「下の 2 つを展開し、足す命令を書く」、数の規則は「命令は書かず、その数を結果にする」である。\n\nコマを進めると、次の順に進む。\n- 展開する（+）：足し算なので、まず下の 2 つを展開する\n- 展開する（120）：数なので、命令は書かない。結果は 120\n- 展開する（×）：下の 80 と 2 は数なので、`t1 ← 80 × 2` を書く。結果は t1\n- + に戻り、`t2 ← 120 + t1` を書く\n- できた 2 行を計算機が上から実行すると、t1 は 160、t2 は 280 になる\n\n命令の並びは、1 行が 1 つの命令の簡単な書き方（擬似言語）で書く。`t1 ← 80 × 2` は「80 × 2 を計算し、結果をメモリの場所 t1 に書く」という意味である。\n\n木の部分ごとに命令の並びを作ることを、**コード生成**という。\n\n※ 実際の計算機では、この 1 行が少しの機械語の命令になることもある。"
+  });
+}
+
+/* ---------- 9 順に実行 ---------- */
+{
+  const N = {
+    sq: [250, 100, "順に実行"], pl: [130, 170, "+"], c120: [80, 240, "120", M], mu: [180, 240, "×"], c80: [140, 310, "80", M], c2: [220, 310, "2", M],
+    mi: [370, 170, "−"], c300: [330, 240, "300", M], c30: [410, 240, "30", M]
+  };
+  const E = [["sq", "pl", "1 番目"], ["sq", "mi", "2 番目"], ["pl", "c120"], ["pl", "mu"], ["mu", "c80"], ["mu", "c2"], ["mi", "c300"], ["mi", "c30"]];
+  const code = hi => codeRows(0, 22, ["120 + 80 * 2", "300 - 30"].map((s, i) => [[s, hi === i ? S.accent : hi === undefined ? S.fg : S.faint]]));
+  const first = ["pl", "c120", "mu", "c80", "c2"], second = ["mi", "c300", "c30"];
+  const stOf = (on, off) => Object.assign({ sq: "on" }, Object.fromEntries(on.map(k => [k, "on"])), Object.fromEntries(off.map(k => [k, "off"])));
+  const g1 = area(520, 112, 220, 66, "1 番目の行の命令"), g2 = area(520, 206, 220, 38, "2 番目の行の命令");
+  const lines = (c1, c2) => tabTitle(530, 60, "命令の並び") + ins(530, 140, [{ t: "t1 ← 80 × 2" }, { t: "t2 ← 120 + t1" }], c1, {}, { step: 28 }) + ins(530, 232, [{ t: "t3 ← 300 − 30" }], c2);
+  const f = [
+    code() + tree(N, E),
+    code(0) + tree(N, E, stOf(first, second)) + g1 + lines("oo", "h"),
+    code(1) + tree(N, E, stOf(second, [])) + g1 + g2 + lines("nn", "o")
+  ];
+  slides.push({
+    title: "順に実行",
+    body: lead("行が続くときは、1 番目の行の命令の後に、2 番目の行の命令を並べる") + figAt(f, 340),
+    notes: "プログラムに行が続くときは、木の上に「**順に実行**」という部分ができ、その下に行が 1 番目から順に付く。\n\n「順に実行」の規則は、1 番目の行を展開した命令の後に、2 番目の行を展開した命令を並べることである。\n- 1 番目の行 `120 + 80 * 2`：前の枚と同じ 2 行\n- 2 番目の行 `300 - 30`：`t3 ← 300 − 30`\n\n計算機は命令を上から実行するので、行は書いた順に計算される。"
+  });
+}
+
+/* ---------- 10 計算の種類 ---------- */
+{
+  const codeBox = exTab(0, 0) + R(0, 26, 418, 420) + codeRows(16, 56, CODE);
+  const kinds = tabTitle(450, 28, "この説明で取り上げる種類") + tbl(450, 40, [170, 280], [
+    ["種類", "プログラムの中の例"],
+    ["四則演算と比較", "s + …、i < 3"],
+    ["順に実行", "行が続くところ"],
+    ["変数", "s = 0、s"],
+    ["関数", "def discount、discount(s)"],
+    ["分岐", "if … end"],
+    ["繰り返し", "while … end"],
+    ["配列", "[ … ]、items[i]"],
+    ["ハッシュ", "{ … }、prices[…]"]
+  ], { mono: [1] });
+  slides.push({
+    title: "計算の種類",
+    body: lead("計算の種類ごとに、展開の規則を 1 つ決める") + figAt([codeBox + kinds], 460),
+    notes: "左は、買う品物の合計の値段を求めるプログラムである。ここから後の枚では、このプログラムの一部を例に使う。\n- 品物ごとの値段（`prices`）と、買う品物の並び（`items`）を用意する\n- 品物の値段を順に足していく（`while`）\n- 合計が 300 円を超えたら、関数 `discount` で 30 円引く\n\n結果は、120 + 80 + 120 = 320 から 30 円を引いた 290 である。\n\nこのプログラムも、構文解析で 1 つの木に直せる。木には、足し算のほかにも、いろいろな種類の部分が出てくる。右の表は、この説明で取り上げる種類と、プログラムの中でそれが出てくる場所である。\n\nどの種類にも展開の規則を 1 つ決めておけば、同じ手順「展開する」で、木全体を命令の並びにできる。"
+  });
+}
+
+/* ---------- 11 変数 ---------- */
+{
+  const N = {
+    sq: [250, 140, "順に実行"], a1: [130, 220, "代入 s"], z1: [130, 300, "0", M],
+    a2: [370, 220, "代入 s"], pl: [370, 300, "+"], sv: [310, 380, "s", M], c1: [430, 380, "120", M]
+  };
+  const E = [["sq", "a1", "1 番目"], ["sq", "a2", "2 番目"], ["a1", "z1"], ["a2", "pl"], ["pl", "sv"], ["pl", "c1"]];
+  const code = codeRows(0, 22, ["s = 0", "s = s + 120"]);
+  const IB = [{ t: "s ← 0" }, { t: "t1 ← s + 120" }, { t: "s ← t1" }];
+  const lines = (c, anns) => tabTitle(INX, 28, "命令の並び") + ins(INX, 62, IB, c, anns, { ax: 720 });
+  const SP = ["右の部分を展開する", "右の結果を名前の場所に書く命令を足す"];
+  const mem = tabTitle(INX, 196, "メモリ") + tbl(INX, 208, [120, 160], [["名前", "値"], { c: ["s", "0 → 120"], st: "on" }, { c: ["t1", "120"], st: "on" }]);
+  const B2 = { a2: "off", pl: "off", sv: "off", c1: "off" };
+  const f = [
+    code + tree(N, E, Object.assign({ sq: "on", a1: "on", z1: "on" }, B2)) + lines("ohh") + steps(0, 440, SP, 1),
+    code + tree(N, E, { sq: "on", a2: "on", pl: "on", sv: "on", c1: "on" }) + valR(N.pl, "t1") + lines("noh") + steps(0, 440, SP, 0),
+    code + tree(N, E, { sq: "on", a2: "on", pl: "on" }) + valR(N.pl, "t1", false) + lines("nno") + steps(0, 440, SP, 1),
+    code + tree(N, E) + lines("nnn", { 0: "s = 0", 1: "t1 = 120", 2: "s = 120" }) + mem + steps(0, 440, SP, -1)
+  ];
+  slides.push({
+    title: "変数",
+    body: lead("代入は、右の結果を名前の場所に書く命令になる") + ul(["名前は、メモリの場所に付けた名前"]) + figAt(f, 500),
+    notes: "**代入**（`s = 0`）の規則は、図の下の 2 つである。\n- 右の部分を展開する\n- 右の結果を、名前 s の場所に書く命令 `s ← 結果` を足す\n\n名前 `s` は、メモリの場所に付けた名前である。名前の部分は、数と同じく命令を書かず、その場所を結果にする。\n\nコマを進めると、次の順に進む。\n- 1 番目の代入：右は 0 なので、`s ← 0` を書く\n- 2 番目の代入：右の `s + 120` を展開して、`t1 ← s + 120` を書く\n- その結果 t1 を s に書く `s ← t1` を足す\n- 計算機が上から実行すると、s は 0、t1 は 120 になり、s が 120 に変わる\n\n2 行目の命令が 1 行目の結果を使えるのは、値がメモリの s の場所に残っているからである。"
+  });
+}
+
+/* ---------- 12 関数（上に作る、下に使う） ---------- */
+{
+  const N = {
+    d: [330, 24, "関数 discount を作る"], ps: [240, 88, "x", M], bd: [400, 88, "return", BO(M)], mi: [400, 148, "−", BO()],
+    xv: [360, 208, "x", BO(M)], c30: [440, 208, "30", BO(M)],
+    as: [330, 284, "代入 s"], call: [330, 344, "関数 discount を使う"], sv: [330, 404, "s", M]
+  };
+  const E = [["d", "ps", "受け取る名前", [288, 128]], ["d", "bd"], ["bd", "mi"], ["mi", "xv"], ["mi", "c30"], ["as", "call"], ["call", "sv", "渡す値"]];
+  const TOP = ["d", "ps", "bd", "mi", "xv", "c30"], BOT = ["as", "call", "sv"];
+  const sts = (t, b) => Object.assign(Object.fromEntries(TOP.map(k => [k, t])), Object.fromEntries(BOT.map(k => [k, b])));
+  const frame = T(0, 20, "作る", { bold: true, fill: S.band }) + T(0, 270, "使う", { bold: true, fill: S.band }) + L([[0, 240], [900, 240]], { stroke: S.line, sw: 1 }) +
+    codeRows(0, 52, ["def discount(x)", [["  "], ["return x - 30", S.body]], "end"]) + codeRows(0, 302, ["s = discount(s)"]) + area(338, 66, 136, 162, "中身", true, S.body);
+  const TB = [{ t: "discount:" }, { t: "t1 ← x − 30", c: S.body }, { t: "結果 ← t1", c: S.body }, { t: "覚えた場所へ戻る", c: S.body }];
+  const BB = [{ t: "x ← s" }, { t: "戻る場所を覚えて discount へ飛ぶ" }, { t: "s ← 結果" }];
+  const lines = (ct, cb, at = {}, ab = {}) => tabTitle(INX, 12, "命令の並び") + ins(INX, 40, TB, ct, at, { ax: 720 }) + ins(INX, 290, BB, cb, ab, { ax: 720 });
+  const arr = st => jump([[852, 314], [872, 314], [872, 34], [630, 34]], st) + jump([[INX - 6, 124], [514, 124], [514, 344], [INX - 6, 344]], st) +
+    T(866, 180, "飛ぶ", { sub: true, bold: true, anchor: "end", fill: st === "on" ? S.accent : S.muted }) + T(520, 200, "戻る", { sub: true, bold: true, fill: st === "on" ? S.accent : S.muted });
+  const f = [
+    frame + tree(N, E, sts("on", "off")) + lines("oooo", "hhh"),
+    frame + tree(N, E, sts("", "on")) + lines("nnnn", "ooo") + arr(""),
+    frame + tree(N, E) + T(0, 330, "s が 320 のとき", { sub: true, bold: true, fill: S.accent }) +
+      lines("nnnn", "nnn", { 1: "t1 = 290", 2: "結果 = 290" }, { 0: "x = 320", 2: "s = 290" }) + arr("on")
+  ];
+  slides.push({
+    title: "関数",
+    body: lead("関数は、中身の命令に印を付けて置き、使うときはそこへ飛んで戻る") + figAt(f, 440),
+    notes: "関数は、作る側と使う側で規則が分かれる。上が作る側、下が使う側である。\n\n**作る**（`def discount(x)` … `end`）\n- 中身を展開し、その先頭に印 `discount:` を付ける\n- `return` は、結果を `結果` という場所に書き、覚えておいた場所へ戻る命令にする\n- この命令の並びは、ほかの命令とは別の場所に置いておく。作っただけでは実行しない\n\n**使う**（`s = discount(s)`）\n- 渡す値 s を、受け取る名前 x の場所に書く\n- 戻る場所を覚えて、印 `discount:` へ飛ぶ\n- 戻ってきたら、`結果` を s に書く\n\ns が 320 のときは、x に 320 を書いて discount へ飛び、290 を結果に書いて戻り、s が 290 になる。\n\n※ 関数の中から関数を使うときは、戻る場所と受け取る名前の場所を、使うたびに新しく用意する。実際の計算機は、スタックという場所に積んで覚える。"
+  });
+}
+
+/* ---------- 13 分岐 ---------- */
+{
+  const N = {
+    f: [250, 110, "if"], gt: [130, 180, ">", CO()], sv: [90, 250, "s", CO(M)], c3: [170, 250, "300", CO(M)],
+    as: [380, 180, "代入 s", BO()], call: [380, 250, "関数 discount を使う", BO()], s2: [380, 320, "s", BO(M)]
+  };
+  const E = [["f", "gt"], ["f", "as"], ["gt", "sv"], ["gt", "c3"], ["as", "call"], ["call", "s2"]];
+  const CN = ["gt", "sv", "c3"], BN = ["as", "call", "s2"];
+  const on = ids => Object.fromEntries(ids.map(k => [k, "on"]));
+  const code = s0 => (s0 ? T(0, 22, `s = ${s0}`, { mono: true, fs: 16, bold: true }) : "") +
+    codeRows(0, 46, [[["if "], ["s > 300", S.cond]], [["  "], ["s = discount(s)", S.body]], "end"]);
+  const areas = area(56, 152, 152, 124, "条件", false, S.cond) + area(262, 152, 236, 194, "中身", true, S.body);
+  const IB = [{ t: "t1 ← s > 300", c: S.cond }, { t: "t1 が成り立たなければ L1 へ飛ぶ" }, { t: "x ← s", c: S.body }, { t: "戻る場所を覚えて discount へ飛ぶ", c: S.body }, { t: "s ← 結果", c: S.body }, { t: "L1:" }];
+  const iareas = area(INX - 8, 24, 146, 28, "", false, S.cond) + area(INX - 8, 84, 335, 88, "", false, S.body);
+  const lines = (c, anns, j) => tabTitle(INX, 12, "命令の並び") + ins(INX, 44, IB, c, anns, { ax: 710 }) + (c[1] === "h" ? "" : jump([[858, 68], [886, 68], [886, 188], [INX + 38, 188]], j));
+  const SP = [[["条件", S.cond], ["の命令を書く"]], "「成り立たなければ L1 へ飛ぶ」を書く", [["中身", S.body], ["の命令を書く"]], "「L1:」を書く"];
+  const mem = rows => tabTitle(INX, 236, "メモリ") + tbl(INX, 248, [120, 180], [["名前", "値"], ...rows.map(r => ({ c: r, st: r[1] ? "on" : "" }))]);
+  const f = [
+    code() + areas + tree(N, E) + steps(0, 380, SP, -1),
+    code() + areas + tree(N, E, on(CN)) + iareas + lines("ohhhhh") + steps(0, 380, SP, 0),
+    code() + areas + tree(N, E, { f: "on" }) + iareas + lines("nohhhh") + steps(0, 380, SP, 1),
+    code() + areas + tree(N, E, on(BN)) + iareas + lines("nnoooh") + steps(0, 380, SP, 2),
+    code() + areas + tree(N, E, { f: "on" }) + iareas + lines("nnnnno") + steps(0, 380, SP, 3),
+    code(320) + areas + tree(N, E) + iareas + lines("nnnnnn", { 0: "成り立つ", 2: "x = 320", 4: "s = 290" }, "off") +
+      mem([["s", "320 → 290"], ["t1", "成り立つ"], ["x", "320"], ["結果", "290"]]) + steps(0, 380, SP, -1),
+    code(200) + areas + tree(N, E) + iareas + lines("nnfffn", { 0: "成り立たない" }, "on") +
+      mem([["s", "200"], ["t1", "成り立たない"], ["x", ""], ["結果", ""]]) + steps(0, 380, SP, -1)
+  ];
+  slides.push({
+    title: "分岐",
+    body: lead("分岐は、成り立たなければ中身を飛び越す命令になる") + figAt(f, 480),
+    notes: "**分岐**（`if` … `end`）の規則は、図の下の 4 つである。条件の部分の命令と中身の部分の命令を、決まった形に並べる。\n- 条件の部分を展開する\n- 「成り立たなければ L1 へ飛ぶ」を書く\n- 中身の部分を展開する\n- 印「L1:」を書く\n\n中身の `s = discount(s)` は、前の枚の「使う」の 3 行になる。\n\n計算機がこの命令を上から実行すると、次のようになる。\n- `s = 320` のとき：320 > 300 は成り立つので、2 行目では飛ばない。中身の命令を実行し、s は 290 になる\n- `s = 200` のとき：200 > 300 は成り立たないので、2 行目で L1 へ飛ぶ。中身の命令は実行されない\n\nこの規則は、中身が何であっても同じである。中身の命令を、決まった場所に並べるだけである。\n\n※ `else` があるときは、中身の後に「else の部分の後へ飛ぶ」命令を足し、その後に else の部分の命令を並べる。"
+  });
+}
+
+/* ---------- 14 繰り返し ---------- */
+{
+  const N = {
+    w: [250, 130, "while"], lt: [120, 200, "<", CO()], iv: [80, 270, "i", CO(M)], n3: [160, 270, "3", CO(M)],
+    sq: [380, 200, "順に実行", BO()], as: [320, 270, "代入 s", BO()], ai: [450, 270, "代入 i", BO()]
+  };
+  const E = [["w", "lt"], ["w", "sq"], ["lt", "iv"], ["lt", "n3"], ["sq", "as", "1 番目"], ["sq", "ai", "2 番目"]];
+  const CN = ["lt", "iv", "n3"], BN = ["sq", "as", "ai"];
+  const on = ids => Object.fromEntries(ids.map(k => [k, "on"]));
+  const code = codeRows(0, 22, [[["while "], ["i < 3", S.cond]], [["  "], ["s = s + prices[items[i]]", S.body]], [["  "], ["i = i + 1", S.body]], "end"]);
+  const sub = T(320, 312, "s + prices[items[i]]", { mono: true, fs: 14, anchor: "middle", fill: S.muted }) + T(450, 312, "i + 1", { mono: true, fs: 14, anchor: "middle", fill: S.muted });
+  const areas = area(56, 172, 130, 124, "条件", false, S.cond) + area(236, 172, 262, 152, "中身", true, S.body);
+  const IB = [{ t: "L1:" }, { t: "t1 ← i < 3", c: S.cond }, { t: "t1 が成り立たなければ L2 へ飛ぶ" }, { t: "（s = s + … の命令）", c: S.body }, { t: "t2 ← i + 1", c: S.body }, { t: "i ← t2", c: S.body }, { t: "L1 へ飛ぶ" }, { t: "L2:" }];
+  const iareas = area(INX - 8, 54, 130, 28, "", false, S.cond) + area(INX - 8, 114, 230, 88, "", false, S.body);
+  const lines = (c, j) => tabTitle(INX, 12, "命令の並び") + ins(INX, 44, IB, c) +
+    (c[2] === "h" ? "" : jump([[868, 98], [892, 98], [892, 248], [INX + 38, 248]], j)) + (c[6] === "h" ? "" : jump([[INX - 6, 218], [514, 218], [514, 38], [INX - 6, 38]], j));
+  const SP = [[["「L1:」と"], ["条件", S.cond], ["の命令を書く"]], "「成り立たなければ L2 へ飛ぶ」を書く", [["中身", S.body], ["の命令と「L1 へ飛ぶ」を書く"]], "「L2:」を書く"];
+  const rows = [["1", "0 < 3", "120", "1"], ["2", "1 < 3", "200", "2"], ["3", "2 < 3", "320", "3"], ["4", "3 < 3", "終わり", ""]];
+  const hist = tabTitle(INX, 288, "条件と値の移り変わり") + tbl(INX, 300, [50, 120, 80, 60], [["回", "条件 i < 3", "s", "i"], ...rows]);
+  const base = st => code + areas + tree(N, E, st) + sub;
+  const f = [
+    base({}) + steps(0, 380, SP, -1),
+    base(on(CN)) + iareas + lines("oohhhhhh") + steps(0, 380, SP, 0),
+    base({ w: "on" }) + iareas + lines("nnohhhhh") + steps(0, 380, SP, 1),
+    base(on(BN)) + iareas + lines("nnnooooh") + steps(0, 380, SP, 2),
+    base({ w: "on" }) + iareas + lines("nnnnnnno") + steps(0, 380, SP, 3),
+    base({}) + iareas + lines("nnnnnnnn", "on") + hist + steps(0, 380, SP, -1)
+  ];
+  slides.push({
+    title: "繰り返し",
+    body: lead("繰り返しは、中身の後で条件へ戻る命令になる") + figAt(f, 500),
+    notes: "**繰り返し**（`while` … `end`）の規則も、図の下の 4 つである。\n- 印「L1:」と、条件の部分の命令を書く\n- 「成り立たなければ L2 へ飛ぶ」を書く\n- 中身の部分の命令と、「L1 へ飛ぶ」を書く\n- 印「L2:」を書く\n\n中身の 1 行目 `s = s + prices[items[i]]` の命令は、配列とハッシュの規則を使うので、ここでは 1 行にまとめた。3 の部分で見る。\n\n計算機が実行すると、中身の最後で L1 へ戻り、また条件を計算する。i が 0、1、2 の間は条件が成り立ち、s には 120、80、120 が足されて 320 になる。i が 3 になると条件が成り立たず、L2 へ飛んで終わる。"
+  });
+}
+
+slides.push(toc(2));
+
+/* ---------- 16 配列（左に作る、右に取り出す） ---------- */
+const side = (x, s) => T(x, 20, s, { bold: true, fill: S.band });
+const sep = L([[450, 0], [450, 480]], { stroke: S.line, sw: 1 });
+/* メモリの続いた場所。labs は場所の名前（番地の書き方） */
+function cells(x, y, vals, labs, hi, st, w = 100) {
+  let g = "";
+  vals.forEach((v, k) => {
+    const on = hi === k, xx = x + k * w;
+    g += R(xx, y, w, 30, { fill: S.soft, stroke: S.line, sw: 1 }) + T(xx + w / 2, y + 21, labs[k], { mono: true, sub: true, anchor: "middle", fill: st === "off" ? S.faint : S.band });
+    g += R(xx, y + 30, w, 40, { fill: on ? S.hl : "#fff", stroke: S.line, sw: 1 }) + T(xx + w / 2, y + 57, v, { anchor: "middle", fill: on ? S.accent : col(st), bold: on || st === "on" });
+  });
+  return g;
+}
+{
+  const IT = ["りんご", "みかん", "りんご"], LB = ["items+0", "items+1", "items+2"];
+  const LN = { as: [215, 90, "代入 items"], mk: [215, 150, "配列を作る"], v1: [105, 210, "りんご"], v2: [215, 210, "みかん"], v3: [325, 210, "りんご"] };
+  const LE = [["as", "mk"], ["mk", "v1"], ["mk", "v2"], ["mk", "v3"]];
+  const RN = { gt: [685, 90, "取り出し"], it: [625, 150, "items", M], iv: [745, 150, "i", M] };
+  const RE = [["gt", "it"], ["gt", "iv"]];
+  const LB2 = [{ t: "items ← 続いた場所 3 つの先頭の番地" }, { t: "番地 items + 0 に \"りんご\" を書く" }, { t: "番地 items + 1 に \"みかん\" を書く" }, { t: "番地 items + 2 に \"りんご\" を書く" }];
+  const RB = [{ t: "t1 ← items + i" }, { t: "t2 ← 番地 t1 の値" }];
+  const left = st => side(0, "作る") + T(215, 50, "items = [\"りんご\", \"みかん\", \"りんご\"]", { mono: true, fs: 16, anchor: "middle", fill: st === "off" ? S.faint : S.fg }) +
+    tree(LN, LE, offAll(LN, st)) + ins(0, 270, LB2, st === "off" ? "ffff" : "oooo") + tabTitle(25, 396, "メモリ") + cells(25, 406, IT, LB, -1, st);
+  const right = (st, run) => side(470, "取り出す") + T(685, 50, "items[i]", { mono: true, fs: 16, anchor: "middle", fill: st === "off" ? S.faint : S.fg }) +
+    tree(RN, RE, offAll(RN, st)) + (st === "off" ? "" : ins(470, 270, RB, run ? "nn" : "oo", run ? { 0: "t1 = items + 1", 1: "t2 = \"みかん\"" } : {}, { ax: 670 })) +
+    tabTitle(495, 396, "メモリ") + cells(495, 406, IT, LB, run ? 1 : -1, st === "off" ? "off" : "") + (run ? valB(RN.iv, "1") : "");
+  const f = [sep + left("on") + right("off"), sep + left("off") + right("on"), sep + left("off") + right("", true)];
+  slides.push({
+    title: "配列",
+    body: lead("配列は、続いた場所に順に書き、先頭の番地に番号を足して読む") + figAt(f, 480),
+    notes: "配列も、作る側と使う側で規則が分かれる。左が作る側、右が取り出す側である。\n\n**作る**（`items = [\"りんご\", \"みかん\", \"りんご\"]`）\n- メモリの続いた場所を 3 つ用意し、先頭の番地を items に書く\n- 要素をそれぞれ展開し、先頭から順の場所に書く\n\n**取り出す**（`items[i]`）\n- 下の 2 つ（`items` と `i`）を展開する\n- 先頭の番地に番号を足した番地 `t1 ← items + i` を計算する\n- その番地の値を読む `t2 ← 番地 t1 の値`\n\ni が 1 のとき、t1 は items + 1 になり、「みかん」を読む。番号は 0 から数える。\n\n※ 実際には、要素 1 つが場所をいくつか使うことが多く、そのときは番号にその数を掛けてから足す。"
+  });
+}
+
+/* ---------- 17 ハッシュ（左に作る、右に取り出す） ---------- */
+{
+  const LN = { as: [215, 90, "代入 prices"], mk: [215, 150, "ハッシュを作る"], p1: [115, 210, "りんご → 120"], p2: [315, 210, "みかん → 80"] };
+  const LE = [["as", "mk"], ["mk", "p1"], ["mk", "p2"]];
+  const RN = { gt: [685, 90, "取り出し"], pv: [625, 150, "prices", M], kv: [745, 150, "k", M] };
+  const RE = [["gt", "pv"], ["gt", "kv"]];
+  const LB2 = [{ t: "prices ← 続いた場所 4 つの先頭の番地" }, { t: "番地 prices + 0 に \"りんご\" を書く" }, { t: "番地 prices + 1 に 120 を書く" }, { t: "番地 prices + 2 に \"みかん\" を書く" }, { t: "番地 prices + 3 に 80 を書く" }];
+  const RB = [{ t: "t1 ← prices" }, { t: "L1:" }, { t: "t2 ← 番地 t1 の値" }, { t: "t3 ← t2 と k を比べる" }, { t: "t3 が成り立てば L2 へ飛ぶ" }, { t: "t1 ← t1 + 2" }, { t: "L1 へ飛ぶ" }, { t: "L2:" }, { t: "t4 ← 番地 t1 + 1 の値" }];
+  const left = st => side(0, "作る") + T(215, 50, "prices = { \"りんご\" => 120, \"みかん\" => 80 }", { mono: true, fs: 16, anchor: "middle", fill: st === "off" ? S.faint : S.fg }) +
+    tree(LN, LE, offAll(LN, st)) + ins(0, 262, LB2, st === "off" ? "fffff" : "ooooo", {}, { step: 28 }) + tabTitle(25, 404, "メモリ") +
+    cells(25, 414, ["りんご", "120", "みかん", "80"], ["prices+0", "prices+1", "prices+2", "prices+3"], -1, st);
+  const right = (st, run) => side(470, "取り出す") + T(685, 50, "prices[k]", { mono: true, fs: 16, anchor: "middle", fill: st === "off" ? S.faint : S.fg }) +
+    tree(RN, RE, offAll(RN, st)) + (st === "off" ? "" : tabTitle(480, 194, "命令の並び") + ins(480, 222, RB, run ? "nnnnnnnnn" : "ooooooooo", run ? { 2: "t2 = \"りんご\"", 3: "成り立つ", 8: "t4 = 120" } : {}, { step: 28, ax: 750 }) +
+      jump([[752, 328], [880, 328], [880, 418], [520, 418]], run ? "on" : "") + jump([[476, 384], [464, 384], [464, 244], [476, 244]], run ? "off" : "")) +
+    (run ? valB(RN.kv, "\"りんご\"") : "");
+  const f = [sep + left("on") + right("off"), sep + left("off") + right("on"), sep + left("off") + right("", true)];
+  slides.push({
+    title: "ハッシュ",
+    body: lead("ハッシュは、キーと値を並べて書き、キーを比べて探す命令になる") + ul(["<span class=\"mono\">prices[items[i]]</span> は、<span class=\"mono\">items[i]</span> の命令の後に、この命令を並べる"]) + figAt(f, 500),
+    notes: "ハッシュは、番号の代わりに**キー**で値を取り出すまとめ方である。左が作る側、右が取り出す側である。\n\n**作る**（`prices = { \"りんご\" => 120, \"みかん\" => 80 }`）\n- 続いた場所を 4 つ用意し、キー、値、キー、値の順に書く\n\n**取り出す**（`prices[k]`）\n- 先頭から、場所のキーと k を比べる\n- 同じなら、その次の場所の値を読む（L2 の後）\n- 違えば 2 つ先へ進み、L1 へ戻って比べ直す\n\nk が「りんご」のとき、最初のキーで成り立ち、120 を読む。この命令の並びは、繰り返しと同じ形をしている。\n\n例の `prices[items[i]]` は、取り出しが 2 段重なった木である。下の `items[i]` を展開した命令の後に、この命令を並べる。k には、下の取り出しの結果が入る。\n\n※ 実際のハッシュは、キーから置き場所を計算して（ハッシュ関数）、比べる回数を減らす。"
+  });
+}
+
+slides.push(toc(3));
+
+/* ---------- 19 展開の手順 ---------- */
+{
+  const proc = R(0, 26, 390, 178, { fill: S.soft, stroke: S.line, sw: 1.5 }) + T(16, 58, "手順「展開する（部分）」", { bold: true, fill: S.band }) +
+    T(16, 96, "1. 部分の種類を見て、規則を選ぶ") + T(16, 128, "2. 規則が下の部分の命令を求めたら、") + T(40, 156, "その部分に「展開する」を使う") + T(16, 188, "3. 規則どおりに命令を書く");
+  const rules = tabTitle(410, 14, "種類ごとの規則") + tbl(410, 26, [160, 330], [
+    ["種類", "書く命令"],
+    ["数、名前", "書かない"],
+    ["四則演算、比較", "計算の命令を 1 つ"],
+    ["順に実行", "1 番目から順に命令を並べる"],
+    ["代入", "名前の場所に書く命令"],
+    ["関数を作る", "印、中身の命令、戻る命令"],
+    ["関数を使う", "値を書き、覚えて飛ぶ命令"],
+    ["分岐", "条件、飛ぶ、中身、印"],
+    ["繰り返し", "印、条件、飛ぶ、中身、飛ぶ、印"],
+    ["配列", "番地を足して読み書きする命令"],
+    ["ハッシュ", "キーを比べて進む命令"]
+  ]);
+  slides.push({
+    title: "展開の手順",
+    body: lead("命令への展開は、決まった手順で必ず終わる計算である") +
+      ul(["種類ごとに、規則が 1 つある", "下へ進むと、必ず数か名前に着く", "同じ木からは、いつも同じ命令の並びができる"]) + figAt([proc + rules], 450, 240),
+    notes: "ここまでの規則を、1 つの表にまとめた。木から命令の並びを作るには、左の手順「展開する」を、木のいちばん上の部分に使えばよい。\n\nこの手順は、どんなプログラムに対しても必ず終わる。\n- 部分の種類は限られていて、種類ごとに規則が 1 つある\n- 「展開する」は、どの部分にも 1 回ずつ使う。下へ進むと、必ず数か名前の部分に着き、そこでは命令を書かずに戻る\n- 同じ木からは、いつも同じ命令の並びができる\n\n構文解析も、決まった手順で必ず終わる。テキストから命令の並びへの変換は、答えが 1 つに決まって必ず終わる計算である。\n\n※ 展開してできた命令を実行すると、終わらないことがある（while の条件がずっと成り立つとき）。必ず終わると言えるのは、変換のほうである。"
+  });
+}
+
+/* ---------- 20 コンパイラ ---------- */
+{
+  const f = flowFig(true);
+  slides.push({
+    title: "コンパイラ",
+    body: lead("構文解析と展開を機械語のプログラムにしたものが、コンパイラである") +
+      ul(["計算機は、テキストに従う計算を自分で実行できる", "ほかに、インタプリタという作り方もある"]) + figAt([f.g], f.h, 260),
+    notes: "テキストを木に直す手順（構文解析）も、木を命令の並びにする手順（展開）も、決まった手順で必ず終わる計算なので、機械語のプログラムとして書ける。\n\nこの 2 つを機械語のプログラムにしたものを、**コンパイラ**という。コンパイラが作った命令の並びを、計算機がそのまま実行する。\n\nコンパイラがあれば、計算機は、プログラム言語で書かれたテキストに従う計算を、人の手を借りずに実行できる。\n\n※ **インタプリタ**は、命令の並びを書き出す代わりに、木をたどりながら、規則が表す計算をその場で行うプログラムである。これも機械語のプログラムとして書ける。\n\n※ 実際の Ruby や Python は、テキストを一度別の命令の並びに変換してから、その並びを実行する。2 つのやり方を組み合わせている。"
+  });
+}
+
+slides.push(overview("まとめ"));
+
+/* ---------- 組み立てと操作 ---------- */
+const deck = document.getElementById("deck");
+const total = slides.length;
+slides.forEach((s, i) => {
+  const el = document.createElement("section");
+  el.className = "slide" + (s.cover ? " cover" : "");
+  if (s.cover) el.innerHTML = `<div class="coverbox"><h1>${esc(s.title)}</h1><div class="sub">${esc(s.sub)}</div></div>`;
+  else el.innerHTML = `<div class="band"><h2>${esc(s.title)}</h2><div class="num">${i + 1}</div></div><div class="body">${s.body}</div>`;
+  el.insertAdjacentHTML("beforeend", `<div class="copy">© Rio Tomioka 2026</div>`);
+  deck.appendChild(el);
+  s.el = el;
+  s.steps = Math.max(1, el.querySelectorAll(".fig > .frame[data-show]").length);
+});
+/* メモの書き方: 空行で段落、行頭 "- " で箇条書き、**語** で強調、`語` は等幅、「口頭：」で始まる段落は口頭で触れること、「※」は注 */
+function noteHTML(src) {
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`(.+?)`/g, "<span class=\"mono\">$1</span>");
+  return src.split(/\n\n+/).map(par => {
+    if (par.startsWith("※")) return `<p class="fn">${inline(par)}</p>`;
+    if (par.startsWith("口頭：")) return `<p class="oral"><span class="lab">口頭で触れること</span>${inline(par.slice(3))}</p>`;
+    const lines = par.split("\n");
+    const items = lines.filter(l => l.startsWith("- ")), head = lines.filter(l => !l.startsWith("- "));
+    return (head.length ? `<p>${head.map(inline).join("<br>")}</p>` : "") + (items.length ? `<ul>${items.map(l => `<li>${inline(l.slice(2))}</li>`).join("")}</ul>` : "");
+  }).join("");
+}
+let cur = 0, st = 0;
+function render() {
+  slides.forEach((s, i) => s.el.classList.toggle("current", i === cur));
+  const s = slides[cur];
+  s.el.querySelectorAll("[data-show]").forEach(e => e.classList.toggle("on", +e.dataset.show === st));
+  const nb = document.querySelector("#notes .ntext");
+  document.querySelector("#notes .pos").textContent = `${cur + 1} / ${total}`;
+  document.querySelector("#nav .pos").textContent = `${cur + 1} / ${total}` + (s.steps > 1 ? `・${st + 1}/${s.steps}` : "");
+  document.querySelector("#notes .step").textContent = s.steps > 1 ? `コマ ${st + 1} / ${s.steps}` : "";
+  nb.innerHTML = s.notes ? noteHTML(s.notes) : "<p>この枚の説明はありません。</p>";
+  nb.classList.toggle("empty", !s.notes);
+  history.replaceState(null, "", `#${cur + 1}.${st + 1}`);
+}
+function go(d) {
+  const s = slides[cur];
+  if (d > 0) { if (st < s.steps - 1) st++; else if (cur < total - 1) { cur++; st = 0; } }
+  else { if (st > 0) st--; else if (cur > 0) { cur--; st = slides[cur].steps - 1; } }
+  render();
+}
+function setSolo(on) {
+  document.body.classList.toggle("solo", on);
+  try { localStorage.setItem("pe-solo", on ? "1" : "0"); } catch (e) {}
+  fit();
+}
+const toggleNotes = () => setSolo(!document.body.classList.contains("solo"));
+document.addEventListener("keydown", e => {
+  if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); go(1); }
+  else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); go(-1); }
+  else if (e.key === "Home") { cur = 0; st = 0; render(); }
+  else if (e.key === "End") { cur = total - 1; st = slides[cur].steps - 1; render(); }
+  else if (e.key === "n" || e.key === "N") toggleNotes();
+  else if (e.key === "f" || e.key === "F") { if (!document.fullscreenElement) document.documentElement.requestFullscreen(); else document.exitFullscreen(); }
+});
+/* タッチ: 操作の欄のボタン、スライドの左 3 分の 1 をタップで戻る・残りで次へ、左右のスワイプ */
+document.getElementById("nav").addEventListener("click", e => {
+  const a = e.target.closest("button")?.dataset.act;
+  if (a === "prev") go(-1); else if (a === "next") go(1); else if (a === "notes") toggleNotes();
+});
+let p0 = null;
+const stageEl = document.getElementById("stage");
+stageEl.addEventListener("pointerdown", e => { p0 = e.pointerType === "mouse" ? null : { x: e.clientX, y: e.clientY }; });
+stageEl.addEventListener("pointerup", e => {
+  if (!p0) return;
+  const dx = e.clientX - p0.x, dy = e.clientY - p0.y; p0 = null;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) go(dx < 0 ? 1 : -1);
+  else if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+    const r = stageEl.getBoundingClientRect();
+    go(e.clientX - r.left < r.width / 3 ? -1 : 1);
+  }
+});
+stageEl.addEventListener("pointercancel", () => { p0 = null; });
+function fit() {
+  const stage = document.getElementById("stage"), notes = document.getElementById("notes");
+  const k = Math.min(stage.clientWidth / 960, stage.clientHeight / 720);
+  deck.style.transform = `scale(${k})`;
+  const row = getComputedStyle(document.getElementById("app")).flexDirection === "row";
+  notes.style.height = row ? `${Math.round(720 * k)}px` : "";
+  notes.style.alignSelf = row ? "center" : "";
+}
+window.addEventListener("resize", fit);
+if (window.ResizeObserver) new ResizeObserver(fit).observe(document.getElementById("stage"));
+window.addEventListener("beforeprint", () => slides.forEach(s => s.el.querySelectorAll("[data-show]").forEach(e => e.classList.toggle("on", +e.dataset.show === s.steps - 1))));
+window.addEventListener("afterprint", render);
+const h = location.hash.match(/^#(\d+)(?:\.(\d+))?/);
+if (h) { cur = Math.min(total, Math.max(1, +h[1])) - 1; st = Math.min(slides[cur].steps, Math.max(1, +(h[2] || 1))) - 1; }
+let solo = false;
+try { solo = localStorage.getItem("pe-solo") === "1"; } catch (e) {}
+document.body.classList.toggle("solo", solo);
+fit(); render();
+</script>
+</body>
+</html>
